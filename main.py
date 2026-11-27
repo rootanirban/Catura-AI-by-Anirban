@@ -1026,7 +1026,7 @@ def ping():
     return {
         "status": "ok",
         "timestamp": datetime.utcnow().isoformat(),
-        "version": "0.0.507",
+        "version": "0.0.508",
     }
 
 
@@ -1042,7 +1042,7 @@ def google_verify():
 def health_check():
     return {
         "status": "healthy",
-        "version": "0.0.507",
+        "version": "0.0.508",
         "timestamp": datetime.utcnow().isoformat(),
     }
 
@@ -1271,7 +1271,7 @@ async def mcp_handshake_and_list_tools(url: str, headers: dict | None = None):
         {
             "protocolVersion": _MCP_PROTOCOL_VERSION,
             "capabilities": {},
-            "clientInfo": {"name": "Catura AI", "version": "0.0.507"},
+            "clientInfo": {"name": "Catura AI", "version": "0.0.508"},
         },
         headers,
     )
@@ -6032,7 +6032,7 @@ def call_sambhav_groq_stream(
 def call_zai_stream(messages, api_key, thinking=None):
     """
     Dedicated Z.ai streaming function for GLM model.
-    Uses glm-4.7-flash via Z.ai's OpenAI-compatible endpoint (free tier).
+    Uses glm-5.3-flash via Z.ai's OpenAI-compatible endpoint (free tier). 
     """
     if not api_key:
         return None, "ZAI_API_KEY not set in environment variables"
@@ -6044,7 +6044,7 @@ def call_zai_stream(messages, api_key, thinking=None):
                 "Content-Type": "application/json",
             },
             json={
-                "model": "glm-4.7-flash",
+                "model": "glm-5.3-flash",
                 "messages": messages,
                 "stream": True,
                 "temperature": 0.7,
