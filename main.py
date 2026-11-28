@@ -969,7 +969,9 @@ async def add_security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault("Permissions-Policy", "camera=(), payment=()")
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(), payment=()"
+    )
     response.headers.setdefault(
         "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
     )
@@ -6623,6 +6625,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 },
                 status_code=429,
                 headers={
+                    "X-RateLimit-Limit": str(CHAT_RATE_LIMIT),
                     "X-RateLimit-Remaining": "0",
                     "X-RateLimit-Reset": str(int(_rl_reset_epoch)),
                     "Retry-After": str(_rl_retry_after),
@@ -6633,6 +6636,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
         # points below, one per streaming branch) stamps the same quota headers
         # so the frontend can show "X/15 messages left" without waiting for a 429.
         def _rl(headers_dict: dict) -> dict:
+            headers_dict["X-RateLimit-Limit"] = str(CHAT_RATE_LIMIT)
             headers_dict["X-RateLimit-Remaining"] = str(_rl_remaining)
             headers_dict["X-RateLimit-Reset"] = str(int(_rl_reset_epoch))
             return headers_dict
@@ -7170,6 +7174,24 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
         # no matter which dict key a given code path looks up (main, glm,
         # nivo, etc. all pull from this same dict).
         system_prompts = {k: v + UI_DESIGN_RULES for k, v in system_prompts.items()}
+
+        # Optional UI mode ("Plan" / "Mission" pills). Whitelisted values only —
+        # arbitrary client text must never reach the system prompt.
+        _MODE_HINTS = {
+            "plan": (
+                "\n\nMODE: PLAN. Before writing any code or final answer, first give a short, "
+                "numbered step-by-step plan (files, steps, risks). Then wait for the user to "
+                "approve it unless they explicitly asked you to proceed."
+            ),
+            "mission": (
+                "\n\nMODE: MISSION. Treat the request as a multi-step mission. Break it into "
+                "milestones, work through them in order, and report what is done and what "
+                "remains at the end of every reply."
+            ),
+        }
+        _mode_hint = _MODE_HINTS.get(str(body.get("mode_hint") or "").lower())
+        if _mode_hint:
+            system_prompts = {k: v + _mode_hint for k, v in system_prompts.items()}
         system_prompt = system_prompts.get(model_key, system_prompts["dagr"])
 
         # ── 🧠 MEMORY INJECTION ───────────────────────────────────────────────

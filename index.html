@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -143,7 +143,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="static/style.css?v=0.0.513" />
+    <link rel="stylesheet" href="static/style.css?v=0.0.514" />
     <!-- this is CSS linking section -->
 
     <link rel="manifest" href="/manifest.json" />
@@ -424,6 +424,15 @@
         </span>
         <button
           type="button"
+          class="sidebar-inner-toggle"
+          id="sidebarSearchBtn"
+          title="Search chats"
+          aria-label="Search chats"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        </button>
+        <button
+          type="button"
           class="close-btn"
           aria-label="Close"
           onclick="closeSidebar()"
@@ -453,6 +462,18 @@
             ></path>
           </svg>
           New Chat
+        </div>
+
+        <div
+          class="sidebar-item quota-item"
+          id="quotaItem"
+          role="button"
+          tabindex="0"
+          hidden
+        >
+          <svg class="sidebar-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"></path><path d="M5 2h14"></path><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"></path><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"></path></svg>
+          <span class="quota-label">Messages left</span>
+          <span class="quota-badge" id="quotaBadge">15/15</span>
         </div>
 
         <div
@@ -546,6 +567,7 @@
         </div>
 
         <!-- Chat History Search — only visible when accordion is open -->
+        <div class="sidebar-section-label" id="chatsLabel">Chats</div>
         <div class="history-search-wrap" id="historySearchWrap">
           <div class="history-search-inner">
             <svg
@@ -679,32 +701,39 @@
     <!-- MAIN APP -->
     <div class="app" id="app">
       <div id="settingsOverlay" class="settings-overlay"></div>
-      <!-- TOP BAR — chat title + recent chats dropdown -->
-      <div class="fb-topbar" id="fbTopbar">
-        <button
-          type="button"
-          class="fb-title-btn"
-          id="fbTitleBtn"
-          aria-haspopup="true"
-          aria-expanded="false"
-          title="Recent chats"
-        >
-          <span id="fbTitleText">New chat</span>
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <polyline points="6 9 12 15 18 9"></polyline>
-          </svg>
+
+      <!-- TOP BAR — Code/Chat switch + current chat title (Freebuff-style) -->
+      <header class="topbar" id="topbar">
+        <div class="mode-toggle" id="modeToggle" role="tablist" aria-label="Workspace mode">
+          <span class="mode-toggle-thumb" aria-hidden="true"></span>
+          <button type="button" role="tab" class="mode-toggle-btn" data-mode="code" aria-selected="true">Code</button>
+          <button type="button" role="tab" class="mode-toggle-btn" data-mode="chat" aria-selected="false">Chat</button>
+        </div>
+        <div class="topbar-title-wrap">
+          <button type="button" class="topbar-title" id="topbarTitle" aria-haspopup="menu" aria-expanded="false">
+            <span id="topbarTitleText">New chat</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <div class="topbar-menu" id="topbarMenu" role="menu">
+        <button type="button" role="menuitem" class="topbar-menu-item" data-action="rename">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+          Rename
         </button>
-        <div class="fb-title-menu" id="fbTitleMenu" role="menu"></div>
-      </div>
+        <button type="button" role="menuitem" class="topbar-menu-item" data-action="share">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"></line><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"></line></svg>
+          Share
+        </button>
+        <button type="button" role="menuitem" class="topbar-menu-item" data-action="archive">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1.5"></rect><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"></path><line x1="10" y1="13" x2="14" y2="13"></line></svg>
+          Archive
+        </button>
+        <button type="button" role="menuitem" class="topbar-menu-item danger" data-action="delete">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+          Delete chat
+        </button>
+          </div>
+        </div>
+      </header>
 
       <!-- GHOST CHAT BUTTON — top right corner -->
       <button
@@ -820,6 +849,19 @@
         </button>
 
         <div class="input-area center" id="inputArea">
+          <!-- MASCOT — peeks over the composer on the home screen -->
+          <div class="mascot" id="mascot" aria-hidden="true">
+            <svg id="mascotSvg" viewBox="0 0 64 52" width="56" height="45">
+              <path class="m-ear m-ear-l" d="M11 21 L13 3 L28 13 Z"></path>
+              <path class="m-ear m-ear-r" d="M53 21 L51 3 L36 13 Z"></path>
+              <rect class="m-head" x="7" y="10" width="50" height="36" rx="14"></rect>
+              <g transform="translate(23 28)"><g class="m-eye"><circle class="m-sclera" r="7.5"></circle><g class="m-look"><circle class="m-pupil" r="3.4"></circle></g></g></g>
+              <g transform="translate(41 28)"><g class="m-eye"><circle class="m-sclera" r="7.5"></circle><g class="m-look"><circle class="m-pupil" r="3.4"></circle></g></g></g>
+              <path class="m-mouth" d="M28 38.5 q4 3.5 8 0"></path>
+              <ellipse class="m-hand" cx="17" cy="48" rx="6" ry="4"></ellipse>
+              <ellipse class="m-hand" cx="47" cy="48" rx="6" ry="4"></ellipse>
+            </svg>
+          </div>
           <!-- ATTACHED FILES PREVIEW -->
           <div
             class="attached-files-preview"
@@ -995,62 +1037,17 @@
               </div>
             </div>
 
-            <!-- MODE SWITCH — Chat / Search / Skills (Freebuff-style segmented control) -->
+            <!-- MODE PILLS — Build / Plan / Mission / Skills (shown in Code mode) -->
             <div
-              class="mode-seg"
-              id="modeSeg"
+              class="mode-pills"
+              id="modePills"
               role="group"
-              aria-label="Input mode"
+              aria-label="Response mode"
             >
-              <button
-                type="button"
-                class="mode-seg-btn active"
-                data-mode="chat"
-                aria-pressed="true"
-                onclick="setInputMode('chat')"
-              >
-                Chat
-              </button>
-              <button
-                type="button"
-                class="mode-seg-btn"
-                data-mode="plan"
-                aria-pressed="false"
-                title="Plan first — get a step-by-step plan before anything is done"
-                onclick="setInputMode('plan')"
-              >
-                Plan
-              </button>
-              <button
-                type="button"
-                class="mode-seg-btn"
-                data-mode="mission"
-                aria-pressed="false"
-                title="Mission — work through a goal autonomously, step by step"
-                onclick="setInputMode('mission')"
-              >
-                Mission
-              </button>
-              <button
-                type="button"
-                class="mode-seg-btn"
-                data-mode="search"
-                aria-pressed="false"
-                title="Force web search on every message"
-                onclick="setInputMode('search')"
-              >
-                Search
-              </button>
-              <button
-                type="button"
-                class="mode-seg-btn"
-                data-mode="skills"
-                aria-pressed="false"
-                title="Manage skills"
-                onclick="setInputMode('skills')"
-              >
-                Skills
-              </button>
+              <button type="button" class="mode-pill active" data-pill="build" aria-pressed="true" title="Build — answer normally">Build</button>
+              <button type="button" class="mode-pill" data-pill="plan" aria-pressed="false" title="Plan — outline the steps before writing code">Plan</button>
+              <button type="button" class="mode-pill" data-pill="mission" aria-pressed="false" title="Mission — work through a multi-step task with progress reports">Mission</button>
+              <button type="button" class="mode-pill" data-pill="skills" aria-pressed="false" title="Manage skills">Skills</button>
             </div>
 
             <!-- 🌐 WEB SEARCH CHIP — hidden, no bubble shown -->
@@ -1711,6 +1708,18 @@
 
             <button
               type="button"
+              class="mic-btn"
+              id="micBtn"
+              title="Dictate"
+              aria-label="Dictate with microphone"
+              aria-pressed="false"
+              hidden
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><line x1="12" y1="18" x2="12" y2="22"></line></svg>
+            </button>
+
+            <button
+              type="button"
               class="send-btn"
               onclick="handleSendOrStop()"
               id="sendBtn"
@@ -2032,17 +2041,18 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
 
     <!-- ✅ CACHE BUSTING - VERSION PARAMETER -->
-    <script src="static/firebase-config.js?v=0.0.513"></script>
-    <script src="static/live-sync.js?v=0.0.513"></script>
-    <script src="static/logic.js?v=0.0.513"></script>
-    <script src="static/feedback.js?v=0.0.513"></script>
-    <script src="static/file-upload.js?v=0.0.513"></script>
+    <script src="static/firebase-config.js?v=0.0.514"></script>
+    <script src="static/live-sync.js?v=0.0.514"></script>
+    <script src="static/logic.js?v=0.0.514"></script>
+    <script src="static/home-ui.js?v=0.0.514"></script>
+    <script src="static/feedback.js?v=0.0.514"></script>
+    <script src="static/file-upload.js?v=0.0.514"></script>
 
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker
-            .register("/service-worker.js?v=0.0.513")
+            .register("/service-worker.js?v=0.0.514")
             .catch((err) =>
               console.warn("Service worker registration failed:", err),
             );
