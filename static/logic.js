@@ -5764,6 +5764,11 @@ document.addEventListener("DOMContentLoaded", async function () {
       promptText =
         "Please analyse the attached file(s) and describe what you see in detail.";
     }
+    // Plan / Mission modes: add a hidden directive for the model only
+    // (the saved + displayed user message stays exactly what was typed).
+    if (typeof window.__applyModePrompt === "function") {
+      promptText = window.__applyModePrompt(promptText);
+    }
 
     // ── TOOL ROUTER: detect intent, update thinking label ──────────────
     // Backend handles ALL tool execution (search, weather, finance, etc.)
@@ -6074,6 +6079,8 @@ document.addEventListener("DOMContentLoaded", async function () {
   // ============================
   // 📜 SHOW HISTORY
   // ============================
+  window.loadSession = (id) => loadSession(id);
+
   window.showHistory = async function () {
     // Compatibility: called from icon rail / openSidebarTo — just open accordion
     await openHistoryAccordion();
@@ -7084,15 +7091,46 @@ window.toggleWebSearch = function () {
 // ── Segmented mode switch (Chat / Search / Skills) ─────────────────────────
 // "Search" mirrors the existing forced-web-search toggle, so it stays in sync
 // with the + menu. "Skills" opens the skills panel and leaves the mode as-is.
+// ── Input modes: chat / plan / mission (+ search, skills) ──────────────
+const MODE_PLACEHOLDERS = {
+  chat: "Ask me anything...",
+  plan: "Describe what you want to plan…",
+  mission: "Describe the mission — I'll work through it step by step…",
+};
+const MODE_DIRECTIVES = {
+  plan:
+    "[Mode: Plan] Do not carry out the task yet. First produce a clear, numbered, step-by-step plan " +
+    "(goal, assumptions, steps, risks, and anything you need from me). End by asking whether to proceed.\n\nUser request: ",
+  mission:
+    "[Mode: Mission] Treat this as an autonomous mission. Break the goal into subtasks, work through each one " +
+    "in order while briefly showing progress, and finish with a complete final deliverable plus a short summary of what was done.\n\nUser request: ",
+};
+let inputMode = "chat";
+try {
+  const saved = localStorage.getItem("catura_input_mode");
+  if (saved && MODE_PLACEHOLDERS[saved]) inputMode = saved;
+} catch (_) {}
+
+window.__applyModePrompt = function (text) {
+  if (webSearchEnabled) return text;
+  const d = MODE_DIRECTIVES[inputMode];
+  return d ? d + text : text;
+};
+
 function syncModeSeg() {
   const seg = document.getElementById("modeSeg");
   if (!seg) return;
-  const active = webSearchEnabled ? "search" : "chat";
+  const active = webSearchEnabled ? "search" : inputMode;
   seg.querySelectorAll(".mode-seg-btn").forEach((b) => {
     const on = b.dataset.mode === active;
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", String(on));
   });
+  const input = document.getElementById("input");
+  if (input && !webSearchEnabled) {
+    input.placeholder = MODE_PLACEHOLDERS[inputMode] || MODE_PLACEHOLDERS.chat;
+  }
+  document.body.dataset.inputMode = active;
 }
 
 window.setInputMode = function (mode) {
@@ -7100,9 +7138,18 @@ window.setInputMode = function (mode) {
     if (typeof window.openSkillsPanel === "function") window.openSkillsPanel();
     return;
   }
-  const wantSearch = mode === "search";
-  if (wantSearch !== webSearchEnabled) window.toggleWebSearch();
-  else syncModeSeg();
+  if (mode === "search") {
+    if (!webSearchEnabled) window.toggleWebSearch();
+    else syncModeSeg();
+  } else {
+    if (!MODE_PLACEHOLDERS[mode]) mode = "chat";
+    inputMode = mode;
+    try {
+      localStorage.setItem("catura_input_mode", mode);
+    } catch (_) {}
+    if (webSearchEnabled) window.toggleWebSearch();
+    syncModeSeg();
+  }
   const input = document.getElementById("input");
   if (input) input.focus();
 };
@@ -10394,3 +10441,223 @@ function closeProfileCropModal() {
   modal.classList.remove("pcm-visible");
   setTimeout(() => modal.remove(), 350);
 }
+
+/* Freebuff-style UI enhancer for Catura AI. Purely visual; touches no app logic. */
+(function () {
+  "use strict";
+
+  /* ── Mascot above the composer (eyes follow the cursor, blinks, bobs while typing) ── */
+  var MASCOT_SVG =
+    '<svg viewBox="0 0 44 38" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<rect x="19" y="0" width="6" height="5" rx="2" fill="#4d8a31"/>' +
+    '<rect x="3" y="5" width="38" height="29" rx="8" fill="#62a83e"/>' +
+    '<rect x="3" y="5" width="38" height="29" rx="8" fill="none" stroke="#3f7727" stroke-width="1.5"/>' +
+    '<rect x="8" y="9" width="28" height="3" rx="1.5" fill="#76c04d" opacity=".7"/>' +
+    '<g class="fb-eye-lid"><circle cx="15" cy="21" r="5.2" fill="#f4f8f0"/>' +
+    '<circle class="fb-pupil" cx="15" cy="21" r="2.3" fill="#16200f"/></g>' +
+    '<g class="fb-eye-lid"><circle cx="29" cy="21" r="5.2" fill="#f4f8f0"/>' +
+    '<circle class="fb-pupil" cx="29" cy="21" r="2.3" fill="#16200f"/></g>' +
+    "</svg>";
+
+  function addMascot() {
+    var area = document.getElementById("inputArea");
+    if (!area || area.querySelector(".fb-mascot")) return;
+    var m = document.createElement("div");
+    m.className = "fb-mascot";
+    m.innerHTML = MASCOT_SVG;
+    area.appendChild(m);
+  }
+
+  var raf = 0;
+  document.addEventListener("pointermove", function (e) {
+    if (raf) return;
+    raf = requestAnimationFrame(function () {
+      raf = 0;
+      var m = document.querySelector(".fb-mascot");
+      if (!m) return;
+      var r = m.getBoundingClientRect();
+      var dx = e.clientX - (r.left + r.width / 2);
+      var dy = e.clientY - (r.top + r.height / 2);
+      var d = Math.hypot(dx, dy) || 1;
+      var k = Math.min(1, d / 160) * 2.2;
+      var tx = (dx / d) * k;
+      var ty = (dy / d) * k;
+      m.querySelectorAll(".fb-pupil").forEach(function (p) {
+        p.style.transform = "translate(" + tx.toFixed(2) + "px," + ty.toFixed(2) + "px)";
+      });
+    });
+  });
+
+  function bindTyping() {
+    var input = document.getElementById("input");
+    if (!input || input.dataset.fbBound) return;
+    input.dataset.fbBound = "1";
+    var t = 0;
+    input.addEventListener("input", function () {
+      var m = document.querySelector(".fb-mascot");
+      if (!m) return;
+      m.classList.add("is-typing");
+      clearTimeout(t);
+      t = setTimeout(function () {
+        m.classList.remove("is-typing");
+      }, 700);
+    });
+  }
+
+  /* ── Sliding thumb for the Chat / Search / Skills switch ── */
+  function layoutThumb() {
+    var seg = document.getElementById("modeSeg");
+    if (!seg) return;
+    var thumb = seg.querySelector(".fb-seg-thumb");
+    var active = seg.querySelector(".mode-seg-btn.active");
+    if (!thumb || !active || !active.offsetWidth) return;
+    thumb.style.width = active.offsetWidth + "px";
+    thumb.style.transform = "translateX(" + active.offsetLeft + "px)";
+    seg.classList.add("fb-ready");
+  }
+
+  function initSeg() {
+    var seg = document.getElementById("modeSeg");
+    if (!seg || seg.querySelector(".fb-seg-thumb")) return;
+    var thumb = document.createElement("span");
+    thumb.className = "fb-seg-thumb";
+    seg.insertBefore(thumb, seg.firstChild);
+    layoutThumb();
+    new MutationObserver(layoutThumb).observe(seg, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    window.addEventListener("resize", layoutThumb);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutThumb);
+  }
+
+  function boot() {
+    try {
+      addMascot();
+      bindTyping();
+      initSeg();
+      if (typeof syncModeSeg === "function") syncModeSeg();
+    } catch (err) {
+      console.warn("freebuff-ui:", err);
+    }
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+  window.addEventListener("load", function () {
+    boot();
+    setTimeout(layoutThumb, 250);
+  });
+})();
+
+
+/* ── Top bar: chat title + recent-chats dropdown ── */
+(function fbTopbar() {
+  "use strict";
+  var btn, menu, text, open = false;
+
+  function currentTitle() {
+    try {
+      if (typeof ghostChatEnabled !== "undefined" && ghostChatEnabled) return "Ghost chat";
+      var app = document.getElementById("app");
+      if (app && app.classList.contains("greeting-mode")) return "New chat";
+      var el = document.querySelector("#historyAccordionList .history-item.active .history-title");
+      if (el && el.textContent.trim()) return el.textContent.trim();
+      if (typeof chatTitle === "string" && chatTitle && chatTitle !== "New Chat") return chatTitle;
+    } catch (e) {}
+    return "New chat";
+  }
+
+  function refreshTitle() {
+    if (!text) return;
+    var t = currentTitle();
+    if (text.textContent !== t) text.textContent = t;
+  }
+
+  function closeMenu() {
+    open = false;
+    if (menu) menu.classList.remove("open");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function esc(s) {
+    var d = document.createElement("div");
+    d.textContent = s == null ? "" : String(s);
+    return d.innerHTML;
+  }
+
+  async function fillMenu() {
+    menu.innerHTML = '<button type="button" class="fb-menu-row fb-menu-new">＋ New chat</button>';
+    menu.firstChild.onclick = function () {
+      closeMenu();
+      if (typeof window.newChat === "function") window.newChat();
+    };
+    if (typeof currentUser === "undefined" || !currentUser || typeof supabaseClient === "undefined") return;
+    var res = await supabaseClient
+      .from("chat_sessions")
+      .select("session_id,title,created_at")
+      .eq("user_id", currentUser.id)
+      .or("archived.is.null,archived.eq.false")
+      .order("created_at", { ascending: false })
+      .limit(8);
+    if (!open) return;
+    (res.data || []).forEach(function (s) {
+      var row = document.createElement("button");
+      row.type = "button";
+      row.className = "fb-menu-row" + (s.session_id === currentSessionId ? " active" : "");
+      row.innerHTML = '<span class="fb-menu-title">' + esc(s.title || "Untitled") + "</span>";
+      row.onclick = function () {
+        closeMenu();
+        if (typeof window.highlightActiveHistoryItem === "function") window.highlightActiveHistoryItem(s.session_id);
+        if (typeof window.loadSession === "function") window.loadSession(s.session_id);
+      };
+      menu.appendChild(row);
+    });
+  }
+
+  function init() {
+    btn = document.getElementById("fbTitleBtn");
+    menu = document.getElementById("fbTitleMenu");
+    text = document.getElementById("fbTitleText");
+    if (!btn || !menu || !text) return;
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      open = !open;
+      menu.classList.toggle("open", open);
+      btn.setAttribute("aria-expanded", String(open));
+      if (open) fillMenu();
+    });
+    document.addEventListener("click", function (e) {
+      if (open && !menu.contains(e.target)) closeMenu();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") closeMenu();
+    });
+    refreshTitle();
+    setInterval(refreshTitle, 700);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
+
+/* ── Slash commands in the composer: /chat /plan /mission /search /skills ── */
+(function fbSlash() {
+  "use strict";
+  function bind() {
+    var input = document.getElementById("input");
+    if (!input || input.dataset.fbSlash) return;
+    input.dataset.fbSlash = "1";
+    input.addEventListener("input", function () {
+      var m = /^\/(chat|plan|mission|search|skills)\s$/i.exec(input.value);
+      if (!m) return;
+      input.value = "";
+      if (typeof window.setInputMode === "function") window.setInputMode(m[1].toLowerCase());
+      if (typeof autoResizeInput === "function") autoResizeInput();
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind);
+  else bind();
+  window.addEventListener("load", bind);
+})();

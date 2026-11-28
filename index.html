@@ -143,7 +143,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="static/style.css?v=0.0.510" />
+    <link rel="stylesheet" href="static/style.css?v=0.0.511" />
     <!-- this is CSS linking section -->
 
     <link rel="manifest" href="/manifest.json" />
@@ -679,6 +679,15 @@
     <!-- MAIN APP -->
     <div class="app" id="app">
       <div id="settingsOverlay" class="settings-overlay"></div>
+      <!-- TOP BAR — chat title + recent chats dropdown -->
+      <div class="fb-topbar" id="fbTopbar">
+        <button type="button" class="fb-title-btn" id="fbTitleBtn" aria-haspopup="true" aria-expanded="false" title="Recent chats">
+          <span id="fbTitleText">New chat</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </button>
+        <div class="fb-title-menu" id="fbTitleMenu" role="menu"></div>
+      </div>
+
 
       <!-- GHOST CHAT BUTTON — top right corner -->
       <button
@@ -985,6 +994,26 @@
               >
                 Chat
               </button>
+          <button
+            type="button"
+            class="mode-seg-btn"
+            data-mode="plan"
+            aria-pressed="false"
+            title="Plan first — get a step-by-step plan before anything is done"
+            onclick="setInputMode('plan')"
+          >
+            Plan
+          </button>
+          <button
+            type="button"
+            class="mode-seg-btn"
+            data-mode="mission"
+            aria-pressed="false"
+            title="Mission — work through a goal autonomously, step by step"
+            onclick="setInputMode('mission')"
+          >
+            Mission
+          </button>
               <button
                 type="button"
                 class="mode-seg-btn"
@@ -1986,17 +2015,17 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
 
     <!-- ✅ CACHE BUSTING - VERSION PARAMETER -->
-    <script src="static/firebase-config.js?v=0.0.510"></script>
-    <script src="static/live-sync.js?v=0.0.510"></script>
-    <script src="static/logic.js?v=0.0.510"></script>
-    <script src="static/feedback.js?v=0.0.510"></script>
-    <script src="static/file-upload.js?v=0.0.510"></script>
+    <script src="static/firebase-config.js?v=0.0.511"></script>
+    <script src="static/live-sync.js?v=0.0.511"></script>
+    <script src="static/logic.js?v=0.0.511"></script>
+    <script src="static/feedback.js?v=0.0.511"></script>
+    <script src="static/file-upload.js?v=0.0.511"></script>
 
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker
-            .register("/service-worker.js?v=0.0.510")
+            .register("/service-worker.js?v=0.0.511")
             .catch((err) =>
               console.warn("Service worker registration failed:", err),
             );
