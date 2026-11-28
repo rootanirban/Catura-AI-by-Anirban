@@ -1641,49 +1641,30 @@ function displayGreeting() {
 
   const isGhost = typeof ghostChatEnabled !== "undefined" && ghostChatEnabled;
 
-  const greetingText = isGhost
-    ? " You saw nothing. Ghost Mode enabled."
+  const title = isGhost ? "You saw nothing." : "What can I help you with?";
+  const sub = isGhost
+    ? "Ghost mode is on. Nothing is saved. Nothing is remembered."
     : getGreetingMessage(userName);
 
-  const subText = isGhost
-    ? "Nothing is saved. Nothing is remembered."
-    : "How can I help you today?";
+  // Built with textContent (not innerHTML) so a nickname can never inject markup.
+  const hero = document.createElement("div");
+  hero.className = "home-hero" + (isGhost ? " is-ghost" : "");
 
-  // Colors: ghost = red palette, normal = green palette
-  const accentColor = isGhost ? "#e05555" : "#10a37f";
-  const accentColor2 = isGhost ? "#c03030" : "#0d8c6d";
-  const subColor = isGhost ? "#a06060" : "#888";
-  const bgGradient = isGhost
-    ? "linear-gradient(135deg, #e0555511 0%, #c0303011 100%)"
-    : "linear-gradient(135deg, #10a37f11 0%, #0d8c6d11 100%)";
-  const borderColor = isGhost ? "#e0555522" : "#10a37f22";
+  const h1 = document.createElement("h1");
+  h1.className = "home-hero-title";
+  h1.textContent = title;
 
-  // Create greeting element
-  const greetingDiv = document.createElement("div");
-  greetingDiv.style.cssText = `
-        text-align: center;
-        margin-top: 20px;
-        margin-bottom: 30px;
-        padding: 20px;
-        background: ${bgGradient};
-        border: 1px solid ${borderColor};
-        border-radius: 12px;
-        animation: fadeIn 0.6s ease-in-out;
-    `;
-  greetingDiv.innerHTML = `
-        <div style="font-size: 24px; font-weight: 600; color: ${accentColor}; letter-spacing: -0.02em;">
-            ${greetingText}
-        </div>
-        <div style="font-size: 14px; color: ${subColor}; margin-top: 8px;">
-            ${subText}
-        </div>
-    `;
+  const p = document.createElement("p");
+  p.className = "home-hero-sub";
+  p.textContent = sub;
+
+  hero.append(h1, p);
 
   const chatbox = document.getElementById("chatbox");
   const app = document.getElementById("app");
   if (chatbox) {
     chatbox.innerHTML = "";
-    chatbox.appendChild(greetingDiv);
+    chatbox.appendChild(hero);
   }
   if (app) app.classList.add("greeting-mode");
 }
@@ -7091,11 +7072,39 @@ window.toggleWebSearch = function () {
     }
   }
 
+  syncModeSeg();
+
   if (webSearchEnabled) {
     showToast("🔍 Web search ON — Catura will search the web", 2000);
   } else {
     showToast("🔍 Web search OFF — Catura decides automatically", 2000);
   }
+};
+
+// ── Segmented mode switch (Chat / Search / Skills) ─────────────────────────
+// "Search" mirrors the existing forced-web-search toggle, so it stays in sync
+// with the + menu. "Skills" opens the skills panel and leaves the mode as-is.
+function syncModeSeg() {
+  const seg = document.getElementById("modeSeg");
+  if (!seg) return;
+  const active = webSearchEnabled ? "search" : "chat";
+  seg.querySelectorAll(".mode-seg-btn").forEach((b) => {
+    const on = b.dataset.mode === active;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+}
+
+window.setInputMode = function (mode) {
+  if (mode === "skills") {
+    if (typeof window.openSkillsPanel === "function") window.openSkillsPanel();
+    return;
+  }
+  const wantSearch = mode === "search";
+  if (wantSearch !== webSearchEnabled) window.toggleWebSearch();
+  else syncModeSeg();
+  const input = document.getElementById("input");
+  if (input) input.focus();
 };
 // eslint-disable-next-line no-unused-vars -- called from inline onclick in index.html
 function togglePlusMenu(e) {
