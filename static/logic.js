@@ -10504,16 +10504,28 @@ function closeProfileCropModal() {
     });
   }
 
-  /* ── Sliding thumb for the Chat / Search / Skills switch ── */
+  /* ── Sliding thumb for the Chat / Plan / Mission / Search / Skills switch ── */
+  var thumbRaf = 0;
   function layoutThumb() {
     var seg = document.getElementById("modeSeg");
     if (!seg) return;
     var thumb = seg.querySelector(".fb-seg-thumb");
     var active = seg.querySelector(".mode-seg-btn.active");
     if (!thumb || !active || !active.offsetWidth) return;
-    thumb.style.width = active.offsetWidth + "px";
-    thumb.style.transform = "translateX(" + active.offsetLeft + "px)";
-    seg.classList.add("fb-ready");
+    var w = active.offsetWidth + "px";
+    var x = "translateX(" + active.offsetLeft + "px)";
+    if (thumb.style.width !== w) thumb.style.width = w;
+    if (thumb.style.transform !== x) thumb.style.transform = x;
+    // Only touch the class when it is actually missing (re-adding an existing
+    // class still fires a MutationObserver record and used to loop forever).
+    if (!seg.classList.contains("fb-ready")) seg.classList.add("fb-ready");
+  }
+  function scheduleThumb() {
+    if (thumbRaf) return;
+    thumbRaf = requestAnimationFrame(function () {
+      thumbRaf = 0;
+      layoutThumb();
+    });
   }
 
   function initSeg() {
@@ -10523,13 +10535,14 @@ function closeProfileCropModal() {
     thumb.className = "fb-seg-thumb";
     seg.insertBefore(thumb, seg.firstChild);
     layoutThumb();
-    new MutationObserver(layoutThumb).observe(seg, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["class"],
+    // Observe only the buttons' class changes — never the container itself,
+    // because layoutThumb() adds a class to the container.
+    var obs = new MutationObserver(scheduleThumb);
+    seg.querySelectorAll(".mode-seg-btn").forEach(function (b) {
+      obs.observe(b, { attributes: true, attributeFilter: ["class"] });
     });
-    window.addEventListener("resize", layoutThumb);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutThumb);
+    window.addEventListener("resize", scheduleThumb);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleThumb);
   }
 
   function boot() {
@@ -10547,7 +10560,7 @@ function closeProfileCropModal() {
   else boot();
   window.addEventListener("load", function () {
     boot();
-    setTimeout(layoutThumb, 250);
+    setTimeout(scheduleThumb, 250);
   });
 })();
 
