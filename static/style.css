@@ -12019,7 +12019,6 @@ body.code-artifact-resizing .code-artifact-resize-handle::after {
   min-width: 0;
 }
 
-
 /* ==========================================================================
    FREEBUFF-STYLE THEME for Catura AI  (load AFTER style.css)
    Charcoal-green surfaces, one green accent, flat cards, segmented mode
@@ -12091,7 +12090,12 @@ body.code-artifact-resizing .code-artifact-resize-handle::after {
 
 body,
 .app {
-  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family:
+    "Inter",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   background: var(--bg-base);
   -webkit-font-smoothing: antialiased;
 }
@@ -12561,7 +12565,6 @@ body,
   }
 }
 
-
 /* ── Top bar: chat title + recent chats ─────────────────────────────────── */
 .fb-topbar {
   position: absolute;
@@ -12579,7 +12582,10 @@ body,
   border: 1px solid transparent;
   border-radius: 9px;
   color: var(--text-secondary);
-  font: 500 13px/1 "Inter", system-ui, sans-serif;
+  font:
+    500 13px/1 "Inter",
+    system-ui,
+    sans-serif;
   cursor: pointer;
   transition:
     background 0.16s var(--fb-ease),
@@ -12640,7 +12646,10 @@ body,
   border: 0;
   border-radius: 8px;
   color: var(--text-secondary);
-  font: 450 13px/1.2 "Inter", system-ui, sans-serif;
+  font:
+    450 13px/1.2 "Inter",
+    system-ui,
+    sans-serif;
   text-align: left;
   cursor: pointer;
   transition: background 0.14s var(--fb-ease);

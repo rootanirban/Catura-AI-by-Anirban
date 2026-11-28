@@ -10483,7 +10483,8 @@ function closeProfileCropModal() {
       var tx = (dx / d) * k;
       var ty = (dy / d) * k;
       m.querySelectorAll(".fb-pupil").forEach(function (p) {
-        p.style.transform = "translate(" + tx.toFixed(2) + "px," + ty.toFixed(2) + "px)";
+        p.style.transform =
+          "translate(" + tx.toFixed(2) + "px," + ty.toFixed(2) + "px)";
       });
     });
   });
@@ -10542,7 +10543,8 @@ function closeProfileCropModal() {
       obs.observe(b, { attributes: true, attributeFilter: ["class"] });
     });
     window.addEventListener("resize", scheduleThumb);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleThumb);
+    if (document.fonts && document.fonts.ready)
+      document.fonts.ready.then(scheduleThumb);
   }
 
   function boot() {
@@ -10556,7 +10558,8 @@ function closeProfileCropModal() {
     }
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  if (document.readyState === "loading")
+    document.addEventListener("DOMContentLoaded", boot);
   else boot();
   window.addEventListener("load", function () {
     boot();
@@ -10564,20 +10567,30 @@ function closeProfileCropModal() {
   });
 })();
 
-
 /* ── Top bar: chat title + recent-chats dropdown ── */
 (function fbTopbar() {
   "use strict";
-  var btn, menu, text, open = false;
+  var btn,
+    menu,
+    text,
+    open = false;
 
   function currentTitle() {
     try {
-      if (typeof ghostChatEnabled !== "undefined" && ghostChatEnabled) return "Ghost chat";
+      if (typeof ghostChatEnabled !== "undefined" && ghostChatEnabled)
+        return "Ghost chat";
       var app = document.getElementById("app");
       if (app && app.classList.contains("greeting-mode")) return "New chat";
-      var el = document.querySelector("#historyAccordionList .history-item.active .history-title");
+      var el = document.querySelector(
+        "#historyAccordionList .history-item.active .history-title",
+      );
       if (el && el.textContent.trim()) return el.textContent.trim();
-      if (typeof chatTitle === "string" && chatTitle && chatTitle !== "New Chat") return chatTitle;
+      if (
+        typeof chatTitle === "string" &&
+        chatTitle &&
+        chatTitle !== "New Chat"
+      )
+        return chatTitle;
     } catch (e) {}
     return "New chat";
   }
@@ -10601,12 +10614,18 @@ function closeProfileCropModal() {
   }
 
   async function fillMenu() {
-    menu.innerHTML = '<button type="button" class="fb-menu-row fb-menu-new">＋ New chat</button>';
+    menu.innerHTML =
+      '<button type="button" class="fb-menu-row fb-menu-new">＋ New chat</button>';
     menu.firstChild.onclick = function () {
       closeMenu();
       if (typeof window.newChat === "function") window.newChat();
     };
-    if (typeof currentUser === "undefined" || !currentUser || typeof supabaseClient === "undefined") return;
+    if (
+      typeof currentUser === "undefined" ||
+      !currentUser ||
+      typeof supabaseClient === "undefined"
+    )
+      return;
     var res = await supabaseClient
       .from("chat_sessions")
       .select("session_id,title,created_at")
@@ -10618,12 +10637,16 @@ function closeProfileCropModal() {
     (res.data || []).forEach(function (s) {
       var row = document.createElement("button");
       row.type = "button";
-      row.className = "fb-menu-row" + (s.session_id === currentSessionId ? " active" : "");
-      row.innerHTML = '<span class="fb-menu-title">' + esc(s.title || "Untitled") + "</span>";
+      row.className =
+        "fb-menu-row" + (s.session_id === currentSessionId ? " active" : "");
+      row.innerHTML =
+        '<span class="fb-menu-title">' + esc(s.title || "Untitled") + "</span>";
       row.onclick = function () {
         closeMenu();
-        if (typeof window.highlightActiveHistoryItem === "function") window.highlightActiveHistoryItem(s.session_id);
-        if (typeof window.loadSession === "function") window.loadSession(s.session_id);
+        if (typeof window.highlightActiveHistoryItem === "function")
+          window.highlightActiveHistoryItem(s.session_id);
+        if (typeof window.loadSession === "function")
+          window.loadSession(s.session_id);
       };
       menu.appendChild(row);
     });
@@ -10651,7 +10674,8 @@ function closeProfileCropModal() {
     setInterval(refreshTitle, 700);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  if (document.readyState === "loading")
+    document.addEventListener("DOMContentLoaded", init);
   else init();
 })();
 
@@ -10666,11 +10690,13 @@ function closeProfileCropModal() {
       var m = /^\/(chat|plan|mission|search|skills)\s$/i.exec(input.value);
       if (!m) return;
       input.value = "";
-      if (typeof window.setInputMode === "function") window.setInputMode(m[1].toLowerCase());
+      if (typeof window.setInputMode === "function")
+        window.setInputMode(m[1].toLowerCase());
       if (typeof autoResizeInput === "function") autoResizeInput();
     });
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind);
+  if (document.readyState === "loading")
+    document.addEventListener("DOMContentLoaded", bind);
   else bind();
   window.addEventListener("load", bind);
 })();
