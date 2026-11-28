@@ -2230,7 +2230,7 @@ function applyInline(text) {
   text = text.replace(/~~(.+?)~~/g, "<s>$1</s>");
   // Links  [label](url)
   text = text.replace(
-    /\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g,
+    /\[([^\]]+)\]\((https?:\/\/[^\s)"'<>]+)\)/g,
     '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
   );
 
@@ -2851,6 +2851,7 @@ function copyArtifactCode() {
 // ============================
 // 📋 COPY BOT ANSWER
 // ============================
+// eslint-disable-next-line no-unused-vars -- called from inline onclick in generated HTML
 function copyBotAnswer(btn) {
   const wrapper = btn.closest(".bot-msg-wrapper");
   const rawText = wrapper ? wrapper.dataset.raw : "";
@@ -2917,10 +2918,6 @@ function editUserMessage(btn) {
   }
   if (botWrapper) botWrapper.dataset.turnGroup = groupId;
 
-  // ── Snapshot ghost memory for v1 so we can restore it when navigating ──
-  const v1GhostSnapshot =
-    typeof ghostMemory !== "undefined" ? ghostMemory.slice() : [];
-
   // ── Hide the original turn (v1) — keep in DOM for switching ────────────
   userWrapper.dataset.version = "1";
   userWrapper.style.display = "none";
@@ -2959,7 +2956,7 @@ function editUserMessage(btn) {
 // ============================
 // 🔀 VERSION NAVIGATOR (‹ 1/2 ›)
 // ============================
-function createVersionNavigator(groupId, v1UserWrapper, v1BotWrapper) {
+function createVersionNavigator(groupId) {
   const nav = document.createElement("div");
   nav.classList.add("msg-version-nav");
   nav.dataset.navGroup = groupId;
@@ -3283,11 +3280,6 @@ window.showMainMenu = function () {
 // ============================
 window.showSettings = function () {
   const overlay = document.getElementById("settingsOverlay");
-  const email = currentUser?.email || "Not logged in";
-  const fullName =
-    document.getElementById("userFullname")?.textContent || "User";
-  const initials = document.getElementById("userAvatar")?.textContent || "?";
-
   overlay.innerHTML = `
         <button class="settings-close-btn" onclick="closeSettings()" title="Close">✕</button>
         <div class="settings-panel-wrap">
@@ -6910,6 +6902,7 @@ async function streamWordsWithTools(
 
   // ── SSE reader loop ──────────────────────────────────────────────────────
   try {
+    // eslint-disable-next-line no-constant-condition -- exits via break on stream end
     outer: while (true) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -7104,6 +7097,7 @@ window.toggleWebSearch = function () {
     showToast("🔍 Web search OFF — Catura decides automatically", 2000);
   }
 };
+// eslint-disable-next-line no-unused-vars -- called from inline onclick in index.html
 function togglePlusMenu(e) {
   e.stopPropagation();
   const dropdown = document.getElementById("plusDropdown");
@@ -7119,6 +7113,7 @@ document.addEventListener("click", function (e) {
   }
 });
 
+// eslint-disable-next-line no-unused-vars -- called from inline onclick in index.html
 function handlePlusAction(action) {
   const dropdown = document.getElementById("plusDropdown");
   if (dropdown) dropdown.classList.remove("open");
@@ -7621,6 +7616,7 @@ function closeAllModelMenus() {
 //
 // ⚠️ Keep this table in sync with EFFORT_CAPS in main.py (the backend
 // re-validates every request against its own copy).
+// eslint-disable-next-line no-unused-vars -- shared global, read by other scripts
 const EFFORT_LEVELS = ["off", "low", "medium", "high", "max"];
 const EFFORT_STORE_KEY = "catura_effort_by_model";
 const EFFORT_CAPS = {
@@ -7798,10 +7794,6 @@ window.openMoreModels = function () {
     const prevPos = panel.style.position;
     const prevVis = panel.style.visibility;
     const prevDisplay = panel.style.display;
-    const prevTop = panel.style.top;
-    const prevLeft = panel.style.left;
-    const prevMaxH = panel.style.maxHeight;
-    const prevOverflow = panel.style.overflowY;
 
     panel.style.position = "fixed";
     panel.style.visibility = "hidden";
@@ -7921,10 +7913,6 @@ window.openPuterModels = function () {
     const prevPos = panel.style.position;
     const prevVis = panel.style.visibility;
     const prevDisplay = panel.style.display;
-    const prevTop = panel.style.top;
-    const prevLeft = panel.style.left;
-    const prevMaxH = panel.style.maxHeight;
-    const prevOverflow = panel.style.overflowY;
 
     panel.style.position = "fixed";
     panel.style.visibility = "hidden";
@@ -8239,10 +8227,10 @@ function renderToolBadgeAndSources(wrapper, botMsg, toolUsed, pendingSources) {
     sourcesDiv.className = "sources-section";
     const chips = pendingSources
       .map((s) => {
-        if (!s.url) return "";
+        if (!s.url || !/^https?:\/\//i.test(String(s.url))) return "";
         const favicon = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(s.domain)}&sz=16`;
         const numBadge = s.num
-          ? `<span class="source-num">[${s.num}]</span>`
+          ? `<span class="source-num">[${escapeHtml(s.num)}]</span>`
           : "";
         const trustClass =
           s.trust >= 80
@@ -8250,10 +8238,10 @@ function renderToolBadgeAndSources(wrapper, botMsg, toolUsed, pendingSources) {
             : s.trust >= 60
               ? "trust-med"
               : "trust-low";
-        return `<a class="source-chip ${trustClass}" href="${s.url}" target="_blank" rel="noopener noreferrer" title="${s.title || s.domain}">
+        return `<a class="source-chip ${trustClass}" href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(s.title || s.domain)}">
                 ${numBadge}
-                <img class="source-favicon" src="${favicon}" onerror="this.style.display='none'" alt="">
-                <span class="source-domain">${s.domain}</span>
+                <img class="source-favicon" src="${escapeHtml(favicon)}" onerror="this.style.display='none'" alt="">
+                <span class="source-domain">${escapeHtml(s.domain)}</span>
             </a>`;
       })
       .filter(Boolean)
@@ -8913,12 +8901,11 @@ async function _mfaStartEnroll() {
           await supabaseClient.auth.mfa.challenge({ factorId });
         if (challengeErr) throw challengeErr;
 
-        const { data: verifyData, error: verifyErr } =
-          await supabaseClient.auth.mfa.verify({
-            factorId,
-            challengeId: challengeData.id,
-            code,
-          });
+        const { error: verifyErr } = await supabaseClient.auth.mfa.verify({
+          factorId,
+          challengeId: challengeData.id,
+          code,
+        });
         if (verifyErr) throw verifyErr;
 
         // Success
@@ -9881,17 +9868,17 @@ window.savePrivacyPref = function (key, value) {
 // banking info, and other personal identifiers before any storage.
 const PII_PATTERNS = [
   // Emails
-  { re: /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g, mask: "[email]" },
+  { re: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, mask: "[email]" },
   // Phone numbers (international + local variants)
   { re: /(\+?\d[\d\s\-().]{7,}\d)/g, mask: "[phone]" },
   // Passwords typed literally
   { re: /password\s*[=:]\s*\S+/gi, mask: "[credential]" },
   // API keys / tokens (generic long alphanumeric strings 20+ chars)
-  { re: /\b([A-Za-z0-9_\-]{20,})\b/g, mask: "[token]" },
+  { re: /\b([A-Za-z0-9_-]{20,})\b/g, mask: "[token]" },
   // Bearer / Authorization header values
   { re: /bearer\s+[A-Za-z0-9\-_.~+/]+=*/gi, mask: "[bearer]" },
   // Credit / debit card numbers (13-19 digits, with optional spaces/dashes)
-  { re: /\b(?:\d[ \-]?){13,19}\b/g, mask: "[card]" },
+  { re: /\b(?:\d[ -]?){13,19}\b/g, mask: "[card]" },
   // SSN / Aadhaar-like patterns
   { re: /\b\d{3}[-\s]?\d{2}[-\s]?\d{4}\b/g, mask: "[id-number]" },
   // Precise GPS coordinates
@@ -10184,7 +10171,6 @@ function openProfileCropModal(imageSrc) {
   requestAnimationFrame(() => modal.classList.add("pcm-visible"));
 
   const img = document.getElementById("pcmImg");
-  const stage = document.getElementById("pcmImgStage");
   const viewport = document.getElementById("pcmViewport");
   const slider = document.getElementById("pcmZoomSlider");
   const VIEWPORT_SIZE = Math.min(window.innerWidth - 40, 340);

@@ -143,7 +143,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="static/style.css?v=0.0.508" />
+    <link rel="stylesheet" href="static/style.css?v=0.0.509" />
     <!-- this is CSS linking section -->
 
     <link rel="manifest" href="/manifest.json" />
@@ -159,6 +159,7 @@
     <!-- MOBILE TOP HEADER (only shows on mobile) -->
     <div class="mobile-header" id="mobileHeader">
       <button
+        type="button"
         class="mobile-hamburger"
         onclick="toggleSidebar()"
         title="Open Menu"
@@ -199,6 +200,7 @@
              (which used to push Ghost into the center). -->
       <div class="mobile-header-right">
         <button
+          type="button"
           class="mobile-header-ghost"
           id="mobileGhostBtn"
           onclick="toggleGhostChat()"
@@ -228,6 +230,7 @@
           </svg>
         </button>
         <button
+          type="button"
           class="mobile-header-share"
           id="mobileShareBtn"
           onclick="shareChat()"
@@ -257,7 +260,13 @@
 
     <!-- ICON RAIL -->
     <div class="icon-rail" id="iconRail">
-      <button class="rail-btn" onclick="toggleSidebar()" title="Open Sidebar">
+      <button
+        type="button"
+        class="rail-btn"
+        onclick="toggleSidebar()"
+        title="Open Sidebar"
+        aria-label="Open Sidebar"
+      >
         <svg
           width="20"
           height="20"
@@ -276,7 +285,13 @@
 
       <div class="rail-divider"></div>
 
-      <button class="rail-btn" onclick="newChat()" title="New Chat">
+      <button
+        type="button"
+        class="rail-btn"
+        onclick="newChat()"
+        title="New Chat"
+        aria-label="New Chat"
+      >
         <svg
           width="18"
           height="18"
@@ -297,9 +312,11 @@
       </button>
 
       <button
+        type="button"
         class="rail-btn"
         onclick="openSidebarTo('history')"
         title="Chat History"
+        aria-label="Chat History"
       >
         <svg
           width="18"
@@ -316,7 +333,13 @@
         </svg>
       </button>
 
-      <button class="rail-btn" onclick="showSettings()" title="Settings">
+      <button
+        type="button"
+        class="rail-btn"
+        onclick="showSettings()"
+        title="Settings"
+        aria-label="Settings"
+      >
         <svg
           width="18"
           height="18"
@@ -333,6 +356,7 @@
       <div class="rail-spacer"></div>
 
       <button
+        type="button"
         class="rail-btn rail-avatar"
         id="railAvatar"
         onclick="showSettings()"
@@ -342,9 +366,11 @@
       </button>
 
       <button
+        type="button"
         class="rail-btn rail-logout"
         onclick="logoutUser()"
         title="Logout"
+        aria-label="Logout"
       >
         <svg
           width="18"
@@ -367,9 +393,11 @@
     <div class="sidebar" id="sidebar">
       <div class="sidebar-header">
         <button
+          type="button"
           class="sidebar-inner-toggle"
           onclick="toggleSidebar()"
           title="Collapse Sidebar"
+          aria-label="Collapse Sidebar"
         >
           <svg
             width="20"
@@ -484,6 +512,7 @@
             <input
               type="text"
               id="historySearchInput"
+              aria-label="Search chats"
               class="history-search-input"
               placeholder="Search chats…"
               oninput="filterHistoryList(this.value)"
@@ -491,6 +520,7 @@
               spellcheck="false"
             />
             <button
+              type="button"
               class="history-search-clear"
               id="historySearchClear"
               onclick="clearHistorySearch()"
@@ -599,6 +629,7 @@
 
       <!-- GHOST CHAT BUTTON — top right corner -->
       <button
+        type="button"
         class="ghost-chat-btn"
         id="ghostChatBtn"
         onclick="toggleGhostChat()"
@@ -640,6 +671,7 @@
 
       <!-- SHARE CHAT BUTTON — top right corner, only shows once a message has been sent (ghost btn hides) -->
       <button
+        type="button"
         class="share-chat-btn"
         id="shareChatBtn"
         onclick="shareChat()"
@@ -689,6 +721,7 @@
       <div id="inputAreaWrap">
         <!-- SCROLL TO BOTTOM BUTTON — floats above input bar, Claude-style -->
         <button
+          type="button"
           id="scrollToBottomBtn"
           aria-label="Scroll to bottom"
           title="Scroll to bottom"
@@ -720,6 +753,7 @@
           <div class="input-row-top">
             <textarea
               id="input"
+              aria-label="Message Catura AI"
               placeholder="Ask me anything..."
               rows="1"
             ></textarea>
@@ -727,10 +761,12 @@
           <div class="input-row-bottom">
             <div class="plus-menu-wrap" id="plusMenuWrap">
               <button
+                type="button"
                 class="plus-btn"
                 id="plusBtn"
                 onclick="togglePlusMenu(event)"
                 title="More options"
+                aria-label="More options"
               >
                 <svg
                   width="18"
@@ -882,17 +918,20 @@
 
             <!-- 🌐 WEB SEARCH CHIP — hidden, no bubble shown -->
             <button
+              type="button"
               id="webSearchChip"
               class="web-search-chip"
               onclick="toggleWebSearch()"
               title="Web search ON — click to disable"
               style="display: none"
+              aria-label="Web search ON — click to disable"
             ></button>
 
             <div class="input-bottom-spacer"></div>
 
             <div class="model-selector-wrap" id="modelSelectorWrap">
               <button
+                type="button"
                 class="model-selector-btn"
                 id="modelSelectorBtn"
                 onclick="toggleModelSelector(event)"
@@ -933,6 +972,7 @@
                   <input
                     type="text"
                     id="modelSearchInput"
+                    aria-label="Search models"
                     class="model-search-input"
                     placeholder="Search models..."
                     autocomplete="off"
@@ -940,6 +980,7 @@
                     onclick="event.stopPropagation()"
                   />
                   <button
+                    type="button"
                     class="model-search-clear"
                     id="modelSearchClear"
                     onclick="clearModelSearch(event)"
@@ -987,7 +1028,7 @@
                     <div class="model-option-info">
                       <div class="model-option-name">Dagr</div>
                       <div class="model-option-desc">
-                        Fast reasoning & tool use
+                        Fast reasoning &amp; tool use
                       </div>
                     </div>
                     <div class="model-option-check">✓</div>
@@ -1017,7 +1058,8 @@
                     <div class="model-option-info">
                       <div class="model-option-name">Gemini Flash</div>
                       <div class="model-option-desc">
-                        Ultra-fast & lightweight · Google Gemini 3.5 Flash-Lite
+                        Ultra-fast &amp; lightweight · Google Gemini 3.5
+                        Flash-Lite
                       </div>
                     </div>
                     <div class="model-option-check">✓</div>
@@ -1274,7 +1316,7 @@
                 <div class="model-option-info">
                   <div class="model-option-name">Apep</div>
                   <div class="model-option-desc">
-                    Powerful reasoning & agentic tasks · MiniMax M2.7
+                    Powerful reasoning &amp; agentic tasks · MiniMax M2.7
                   </div>
                 </div>
                 <div class="model-option-check">✓</div>
@@ -1288,7 +1330,7 @@
                 <div class="model-option-info">
                   <div class="model-option-name">Cohere</div>
                   <div class="model-option-desc">
-                    Simple coding & reasoning · Cohere North Mini Code
+                    Simple coding &amp; reasoning · Cohere North Mini Code
                   </div>
                 </div>
                 <div class="model-option-check">✓</div>
@@ -1302,7 +1344,7 @@
                 <div class="model-option-info">
                   <div class="model-option-name">Gemma Core</div>
                   <div class="model-option-desc">
-                    Fast & efficient · Google Gemma 4 26B
+                    Fast &amp; efficient · Google Gemma 4 26B
                   </div>
                 </div>
                 <div class="model-option-check">✓</div>
@@ -1373,8 +1415,8 @@
                 <div class="model-option-info">
                   <div class="model-option-name">Muse Glimmer</div>
                   <div class="model-option-desc">
-                    Deep reasoning & tool use · Meta Muse Glimmer 30B via NVIDIA
-                    NIM
+                    Deep reasoning &amp; tool use · Meta Muse Glimmer 30B via
+                    NVIDIA NIM
                   </div>
                 </div>
                 <div class="model-option-check">✓</div>
@@ -1388,7 +1430,8 @@
                 <div class="model-option-info">
                   <div class="model-option-name">Nemotron</div>
                   <div class="model-option-desc">
-                    Frontier reasoning & agent orchestration · Nemotron 3 Ultra
+                    Frontier reasoning &amp; agent orchestration · Nemotron 3
+                    Ultra
                   </div>
                 </div>
                 <div class="model-option-check">✓</div>
@@ -1475,8 +1518,8 @@
                 <div class="model-option-info">
                   <div class="model-option-name">Sonnet 5</div>
                   <div class="model-option-desc">
-                    Frontier reasoning & writing · Anthropic Claude Sonnet 5,
-                    via Puter
+                    Frontier reasoning &amp; writing · Anthropic Claude Sonnet
+                    5, via Puter
                   </div>
                 </div>
                 <div class="model-option-check">✓</div>
@@ -1522,7 +1565,7 @@
                 <div class="model-option-info">
                   <div class="model-option-name">Grok 4</div>
                   <div class="model-option-desc">
-                    xAI's coding & agentic model · Grok 4, via Puter
+                    xAI's coding &amp; agentic model · Grok 4, via Puter
                   </div>
                 </div>
                 <div class="model-option-check">✓</div>
@@ -1530,10 +1573,12 @@
             </div>
 
             <button
+              type="button"
               class="send-btn"
               onclick="handleSendOrStop()"
               id="sendBtn"
               title="Send message"
+              aria-label="Send message"
             >
               <!-- Send icon (default) -->
               <svg
@@ -1663,7 +1708,7 @@
           toward a fully integrated experience. Thank you for your
           understanding, patience, and continued support—it truly means a great
           deal to us.<br />
-          <strong>— Anirban & Team</strong>
+          <strong>— Anirban &amp; Team</strong>
         </p>
 
         <button
@@ -1779,10 +1824,12 @@
         ></div>
         <div class="code-artifact-panel-actions">
           <button
+            type="button"
             class="code-artifact-panel-btn"
             id="codeArtifactCopyBtn"
             onclick="copyArtifactCode()"
             title="Copy code"
+            aria-label="Copy code"
           >
             <svg
               width="13"
@@ -1801,9 +1848,11 @@
             </svg>
           </button>
           <button
+            type="button"
             class="code-artifact-panel-btn code-artifact-panel-expand-btn"
             onclick="toggleCodeArtifactExpand()"
             title="Expand panel"
+            aria-label="Expand panel"
           >
             <svg
               width="13"
@@ -1822,6 +1871,7 @@
             </svg>
           </button>
           <button
+            type="button"
             class="code-artifact-panel-btn code-artifact-panel-close"
             onclick="closeCodeArtifactPanel()"
             title="Close"
@@ -1845,21 +1895,20 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
 
     <!-- ✅ CACHE BUSTING - VERSION PARAMETER -->
-    <script src="static/firebase-config.js?v=0.0.508"></script>
-    <script src="static/live-sync.js?v=0.0.508"></script>
-    <script src="static/logic.js?v=0.0.508"></script>
-    <script src="static/feedback.js?v=0.0.508"></script>
-    <script src="static/file-upload.js?v=0.0.508"></script>
+    <script src="static/firebase-config.js?v=0.0.509"></script>
+    <script src="static/live-sync.js?v=0.0.509"></script>
+    <script src="static/logic.js?v=0.0.509"></script>
+    <script src="static/feedback.js?v=0.0.509"></script>
+    <script src="static/file-upload.js?v=0.0.509"></script>
 
     <script>
-      console.log("🚀 Catura AI v27.0.5 loaded");
-
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker
-            .register("/service-worker.js?v=0.0.508")
-            .then(() => console.log("✅ Catura AI PWA Ready - v27.0.5"))
-            .catch((err) => console.log("❌ SW Error:", err));
+            .register("/service-worker.js?v=0.0.509")
+            .catch((err) =>
+              console.warn("Service worker registration failed:", err),
+            );
         });
       }
     </script>
