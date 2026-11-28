@@ -7689,65 +7689,197 @@ window.getSelectedEffort = function () {
   return getEffortLevel(selectedModel);
 };
 
+// ── Slider helpers ─────────────────────────────────────────────────────────
+// Stops are fixed at 5 positions (off … max). A model only "owns" the stops it
+// really supports; the others are shown locked and the thumb skips over them.
+function effortSupportedIdx(caps) {
+  const out = [];
+  EFFORT_LEVELS.forEach((lvl, i) => {
+    if (caps && lvl in caps.levels) out.push(i);
+  });
+  return out;
+}
+
+function nearestEffortIdx(pos, supported) {
+  let best = supported[0];
+  let bestDist = Infinity;
+  supported.forEach((i) => {
+    const d = Math.abs(i - pos);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  });
+  return best;
+}
+
+const effortCap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// Provider's own name for a level, shown only when it adds information.
+function effortNativeName(caps, level) {
+  const native = caps && caps.levels[level];
+  const useful =
+    typeof native === "string" &&
+    native !== level &&
+    native !== "none" &&
+    native !== "enabled" &&
+    native !== "disabled";
+  return useful ? native : "";
+}
+
+// Paint the slider at a (possibly fractional) stop index.
+function paintEffortSlider(pos, labelIdx) {
+  const slider = document.getElementById("effortSlider");
+  if (!slider) return;
+  const p = Math.max(0, Math.min(1, pos / 4));
+  slider.style.setProperty("--p", p.toFixed(4));
+  slider.classList.toggle("label-left", p >= 0.5);
+
+  const caps = getEffortCaps(selectedModel);
+  const level = EFFORT_LEVELS[labelIdx];
+  const valueEl = document.getElementById("effortValue");
+  if (valueEl) {
+    const text = caps ? effortCap(level) : "Not adjustable";
+    if (valueEl.textContent !== text) {
+      valueEl.textContent = text;
+      valueEl.classList.remove("swap");
+      void valueEl.offsetWidth; // restart the fade
+      valueEl.classList.add("swap");
+    }
+  }
+  const hint = document.getElementById("effortNativeHint");
+  if (hint) hint.textContent = caps ? effortNativeName(caps, level) : "";
+
+  slider.setAttribute("aria-valuenow", String(labelIdx));
+  slider.setAttribute("aria-valuetext", caps ? effortCap(level) : "Not adjustable");
+  document.querySelectorAll("#effortScale .effort-scale-label").forEach((el) => {
+    el.classList.toggle("is-on", el.getAttribute("data-effort") === level);
+  });
+}
+
 function renderEffortPanel() {
   const panel = document.getElementById("effortLevelPanel");
-  if (!panel) return;
+  const slider = document.getElementById("effortSlider");
+  if (!panel || !slider) return;
   const caps = getEffortCaps(selectedModel);
   const current = getEffortLevel(selectedModel);
   const nameEl = document.getElementById("modelName");
   const modelLabel = (nameEl && nameEl.textContent.trim()) || "this model";
 
-  panel.querySelectorAll(".effort-level-option").forEach((opt) => {
-    const level = opt.getAttribute("data-effort");
-    const supported = !!(caps && level in caps.levels);
-    const active = supported && level === current;
-    opt.classList.toggle("is-disabled", !supported);
-    opt.classList.toggle("is-active", active);
-    opt.setAttribute("aria-disabled", supported ? "false" : "true");
-    opt.setAttribute("aria-checked", active ? "true" : "false");
-    opt.title = supported ? "" : `Not supported by ${modelLabel}`;
+  slider.classList.toggle("is-disabled", !caps);
+  slider.tabIndex = caps ? 0 : -1;
+  slider.setAttribute("aria-disabled", caps ? "false" : "true");
 
-    const hint = opt.querySelector(".effort-native-hint");
-    if (hint) {
-      const native = supported ? caps.levels[level] : null;
-      // Show the provider's own name only when it adds information.
-      const show =
-        typeof native === "string" &&
-        native !== level &&
-        native !== "none" &&
-        native !== "enabled" &&
-        native !== "disabled";
-      hint.textContent = show ? native : "";
+  // Lock the stops / labels this model can't do
+  panel.querySelectorAll("[data-effort]").forEach((el) => {
+    const lvl = el.getAttribute("data-effort");
+    const ok = !!(caps && lvl in caps.levels);
+    el.classList.toggle("is-locked", !ok);
+    if (el.classList.contains("effort-scale-label")) {
+      el.title = ok ? "" : `Not supported by ${modelLabel}`;
     }
   });
+
+  const idx = caps ? EFFORT_LEVELS.indexOf(current) : 0;
+  paintEffortSlider(idx, idx);
 
   const note = document.getElementById("effortLevelNote");
   if (note) {
     note.textContent = caps
-      ? `Applies to ${modelLabel}. Greyed-out levels aren't supported by this model.`
+      ? `Applies to ${modelLabel}. Dimmed levels aren't supported by this model.`
       : `${modelLabel} doesn't offer adjustable effort.`;
   }
 
   const tag = document.getElementById("modelEffortTag");
-  if (tag) {
-    tag.textContent = caps
-      ? current.charAt(0).toUpperCase() + current.slice(1)
-      : "";
-  }
+  if (tag) tag.textContent = caps ? effortCap(current) : "";
 }
 window.renderEffortPanel = renderEffortPanel;
 
-(function initEffortLevelSelection() {
+(function initEffortSlider() {
   const panel = document.getElementById("effortLevelPanel");
-  if (panel) {
-    panel.addEventListener("click", function (e) {
-      const opt = e.target.closest(".effort-level-option");
-      if (!opt) return;
-      e.stopPropagation(); // don't let the row's mobile toggle collapse the panel
-      if (opt.classList.contains("is-disabled")) return;
-      setEffortLevel(selectedModel, opt.getAttribute("data-effort"));
-    });
+  const slider = document.getElementById("effortSlider");
+  if (!panel || !slider) return;
+
+  const THUMB = 24; // keep in sync with --effort-thumb in style.css
+  let dragging = false;
+  let moved = false;
+  let livePos = 0;
+
+  // Taps/clicks inside the panel must not toggle the row (mobile) or close menus.
+  panel.addEventListener("click", (e) => e.stopPropagation());
+
+  const supported = () => effortSupportedIdx(getEffortCaps(selectedModel));
+
+  function posFromPointer(e) {
+    const r = slider.getBoundingClientRect();
+    const usable = Math.max(1, r.width - THUMB);
+    const raw = ((e.clientX - r.left - THUMB / 2) / usable) * 4;
+    const sup = supported();
+    return Math.max(sup[0], Math.min(sup[sup.length - 1], raw));
   }
+
+  function commit(idx) {
+    setEffortLevel(selectedModel, EFFORT_LEVELS[idx]); // re-renders + snaps
+    renderEffortPanel(); // also repaint if the level didn't change
+  }
+
+  // After a drag that ends outside the panel the browser fires a click on a
+  // far-away ancestor, which would close the whole model dropdown. Swallow it.
+  function swallowNextClick() {
+    const stop = (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+    };
+    document.addEventListener("click", stop, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener("click", stop, true), 0);
+  }
+
+  slider.addEventListener("pointerdown", (e) => {
+    if (slider.classList.contains("is-disabled") || e.button > 0) return;
+    const sup = supported();
+    if (!sup.length) return;
+    dragging = true;
+    moved = false;
+    slider.setPointerCapture(e.pointerId);
+    slider.classList.add("dragging");
+    livePos = posFromPointer(e);
+    paintEffortSlider(livePos, nearestEffortIdx(livePos, sup));
+    e.preventDefault();
+  });
+
+  slider.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    moved = true;
+    const sup = supported();
+    livePos = posFromPointer(e);
+    paintEffortSlider(livePos, nearestEffortIdx(livePos, sup));
+  });
+
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    slider.classList.remove("dragging");
+    commit(nearestEffortIdx(livePos, supported()));
+    if (moved) swallowNextClick();
+  };
+  slider.addEventListener("pointerup", end);
+  slider.addEventListener("pointercancel", end);
+
+  slider.addEventListener("keydown", (e) => {
+    if (slider.classList.contains("is-disabled")) return;
+    const sup = supported();
+    const cur = EFFORT_LEVELS.indexOf(getEffortLevel(selectedModel));
+    const at = Math.max(0, sup.indexOf(cur));
+    let next = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") next = sup[Math.min(sup.length - 1, at + 1)];
+    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = sup[Math.max(0, at - 1)];
+    else if (e.key === "Home") next = sup[0];
+    else if (e.key === "End") next = sup[sup.length - 1];
+    if (next === null) return;
+    e.preventDefault();
+    commit(next);
+  });
+
   const init = () => renderEffortPanel();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

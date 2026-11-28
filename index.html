@@ -143,7 +143,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="static/style.css?v=0.0.514" />
+    <link rel="stylesheet" href="static/style.css?v=0.0.515" />
     <!-- this is CSS linking section -->
 
     <link rel="manifest" href="/manifest.json" />
@@ -1239,123 +1239,51 @@
                     <div
                       class="effort-level-panel"
                       id="effortLevelPanel"
-                      role="menu"
+                      role="group"
+                      aria-label="Effort level"
                     >
-                      <div class="effort-level-panel-title">Effort Level</div>
-                      <div
-                        class="effort-level-option is-disabled"
-                        data-effort="off"
-                        role="menuitemradio"
-                        aria-checked="false"
-                        aria-disabled="true"
-                      >
-                        <span class="effort-level-name">Off</span>
-                        <span class="effort-native-hint"></span>
-                        <svg
-                          class="effort-level-check"
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="3"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        >
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
+                      <div class="effort-head">
+                        <span class="effort-head-title">Effort Level</span>
+                        <span class="effort-head-hint" id="effortNativeHint"></span>
                       </div>
                       <div
-                        class="effort-level-option is-disabled"
-                        data-effort="low"
-                        role="menuitemradio"
-                        aria-checked="false"
-                        aria-disabled="true"
+                        class="effort-slider is-disabled"
+                        id="effortSlider"
+                        role="slider"
+                        tabindex="0"
+                        aria-label="Effort level"
+                        aria-valuemin="0"
+                        aria-valuemax="4"
+                        aria-valuenow="0"
+                        aria-valuetext="Not adjustable"
                       >
-                        <span class="effort-level-name">Low</span>
-                        <span class="effort-native-hint"></span>
-                        <svg
-                          class="effort-level-check"
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="3"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        >
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
+                        <div class="effort-fill">
+                          <span class="effort-spark" style="--x: 8%; --y: 30%; --d: 0s"></span>
+                          <span class="effort-spark" style="--x: 18%; --y: 68%; --d: 1.1s"></span>
+                          <span class="effort-spark" style="--x: 29%; --y: 40%; --d: 0.5s"></span>
+                          <span class="effort-spark" style="--x: 41%; --y: 72%; --d: 1.7s"></span>
+                          <span class="effort-spark" style="--x: 52%; --y: 28%; --d: 0.9s"></span>
+                          <span class="effort-spark" style="--x: 63%; --y: 62%; --d: 0.2s"></span>
+                          <span class="effort-spark" style="--x: 74%; --y: 36%; --d: 1.4s"></span>
+                          <span class="effort-spark" style="--x: 86%; --y: 70%; --d: 0.7s"></span>
+                          <span class="effort-spark" style="--x: 94%; --y: 32%; --d: 1.9s"></span>
+                        </div>
+                        <div class="effort-stops">
+                          <span class="effort-stop" data-effort="off" style="--s: 0.0"></span>
+                          <span class="effort-stop" data-effort="low" style="--s: 0.25"></span>
+                          <span class="effort-stop" data-effort="medium" style="--s: 0.5"></span>
+                          <span class="effort-stop" data-effort="high" style="--s: 0.75"></span>
+                          <span class="effort-stop" data-effort="max" style="--s: 1.0"></span>
+                        </div>
+                        <span class="effort-value" id="effortValue"></span>
+                        <div class="effort-thumb" id="effortThumb"></div>
                       </div>
-                      <div
-                        class="effort-level-option is-disabled"
-                        data-effort="medium"
-                        role="menuitemradio"
-                        aria-checked="false"
-                        aria-disabled="true"
-                      >
-                        <span class="effort-level-name">Medium</span>
-                        <span class="effort-native-hint"></span>
-                        <svg
-                          class="effort-level-check"
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="3"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        >
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      </div>
-                      <div
-                        class="effort-level-option is-disabled"
-                        data-effort="high"
-                        role="menuitemradio"
-                        aria-checked="false"
-                        aria-disabled="true"
-                      >
-                        <span class="effort-level-name">High</span>
-                        <span class="effort-native-hint"></span>
-                        <svg
-                          class="effort-level-check"
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="3"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        >
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      </div>
-                      <div
-                        class="effort-level-option is-disabled"
-                        data-effort="max"
-                        role="menuitemradio"
-                        aria-checked="false"
-                        aria-disabled="true"
-                      >
-                        <span class="effort-level-name">Max</span>
-                        <span class="effort-native-hint"></span>
-                        <svg
-                          class="effort-level-check"
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="3"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        >
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
+                      <div class="effort-scale" id="effortScale">
+                        <span class="effort-scale-label" data-effort="off" style="--s: 0.0">Off</span>
+                        <span class="effort-scale-label" data-effort="low" style="--s: 0.25">Low</span>
+                        <span class="effort-scale-label" data-effort="medium" style="--s: 0.5">Medium</span>
+                        <span class="effort-scale-label" data-effort="high" style="--s: 0.75">High</span>
+                        <span class="effort-scale-label" data-effort="max" style="--s: 1.0">Max</span>
                       </div>
                       <div class="effort-level-note" id="effortLevelNote"></div>
                     </div>
@@ -2041,18 +1969,18 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
 
     <!-- ✅ CACHE BUSTING - VERSION PARAMETER -->
-    <script src="static/firebase-config.js?v=0.0.514"></script>
-    <script src="static/live-sync.js?v=0.0.514"></script>
-    <script src="static/logic.js?v=0.0.514"></script>
-    <script src="static/home-ui.js?v=0.0.514"></script>
-    <script src="static/feedback.js?v=0.0.514"></script>
-    <script src="static/file-upload.js?v=0.0.514"></script>
+    <script src="static/firebase-config.js?v=0.0.515"></script>
+    <script src="static/live-sync.js?v=0.0.515"></script>
+    <script src="static/logic.js?v=0.0.515"></script>
+    <script src="static/home-ui.js?v=0.0.515"></script>
+    <script src="static/feedback.js?v=0.0.515"></script>
+    <script src="static/file-upload.js?v=0.0.515"></script>
 
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker
-            .register("/service-worker.js?v=0.0.514")
+            .register("/service-worker.js?v=0.0.515")
             .catch((err) =>
               console.warn("Service worker registration failed:", err),
             );

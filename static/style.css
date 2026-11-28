@@ -12675,3 +12675,265 @@ body.is-working .history-item.active .history-info::after {
     display: none;
   }
 }
+
+
+/* ==========================================================================
+   EFFORT LEVEL — slider (replaces the old list of 5 buttons)
+   Five fixed stops (Off … Max). Each model only unlocks the stops it truly
+   supports (EFFORT_CAPS in logic.js); the thumb snaps between those.
+   ========================================================================== */
+.effort-level-panel {
+  --effort-thumb: 24px; /* keep in sync with THUMB in logic.js */
+  width: 268px;
+  padding: 10px 12px 4px;
+}
+
+@media (max-width: 768px) {
+  .effort-level-panel {
+    width: 100%;
+    padding: 12px 16px 6px;
+  }
+}
+
+.effort-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.effort-head-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary, #ececec);
+}
+
+.effort-head-hint {
+  font-size: 11px;
+  color: var(--text-muted, #777);
+}
+
+.effort-head-hint:not(:empty)::before {
+  content: "sent as ";
+}
+
+.effort-slider {
+  --p: 0;
+  position: relative;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-strong, #2e2e2e);
+  cursor: pointer;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+
+.effort-slider:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent, #10a37f);
+}
+
+/* The gradient is laid across the WHOLE track and revealed up to the thumb,
+   so the colour at any position is always the same (green → blue → violet). */
+.effort-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    #34b16a 0%,
+    #13a99b 32%,
+    #2c85dc 66%,
+    #7b5cf2 100%
+  );
+  clip-path: inset(
+    0 calc((1 - var(--p)) * (100% - var(--effort-thumb)) + var(--effort-thumb) / 2) 0 0
+  );
+  transition: clip-path 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.effort-slider.dragging .effort-fill,
+.effort-slider.dragging .effort-thumb {
+  transition: none;
+}
+
+.effort-spark {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 3px;
+  height: 3px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.85);
+  opacity: 0;
+  animation: effortTwinkle 2.4s ease-in-out var(--d) infinite;
+}
+
+@keyframes effortTwinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+}
+
+.effort-stops {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.effort-stop {
+  position: absolute;
+  top: 50%;
+  left: calc(
+    var(--effort-thumb) / 2 + var(--s) * (100% - var(--effort-thumb))
+  );
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.55);
+  transform: translate(-50%, -50%);
+  transition: opacity 0.2s ease;
+}
+
+.effort-stop.is-locked {
+  opacity: 0.25;
+}
+
+.effort-thumb {
+  position: absolute;
+  top: 4px;
+  left: calc(var(--p) * (100% - var(--effort-thumb)) + 0px);
+  width: var(--effort-thumb);
+  height: calc(100% - 8px);
+  border-radius: 7px;
+  background: #fff;
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.4);
+  transition:
+    left 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.12s ease;
+  pointer-events: none;
+}
+
+.effort-slider:hover .effort-thumb {
+  transform: scale(1.04);
+}
+
+.effort-slider.dragging .effort-thumb {
+  transform: scale(1.08);
+}
+
+.effort-value {
+  position: absolute;
+  top: 50%;
+  right: 22px;
+  transform: translateY(-50%);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary, #ccc);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* thumb far right → the label moves into the coloured area */
+.effort-slider.label-left .effort-value {
+  right: auto;
+  left: 24px;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.effort-value.swap {
+  animation: effortLabelIn 0.2s ease both;
+}
+
+@keyframes effortLabelIn {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-50% + 3px));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%);
+  }
+}
+
+.effort-slider.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.effort-slider.is-disabled .effort-fill {
+  clip-path: inset(0 100% 0 0);
+}
+
+.effort-scale {
+  position: relative;
+  height: 20px;
+  margin-top: 5px;
+}
+
+.effort-scale-label {
+  position: absolute;
+  top: 3px;
+  left: calc(
+    var(--effort-thumb) / 2 + var(--s) * (100% - var(--effort-thumb))
+  );
+  transform: translateX(-50%);
+  font-size: 10.5px;
+  color: var(--text-muted, #888);
+  transition:
+    color 0.2s ease,
+    opacity 0.2s ease;
+  white-space: nowrap;
+}
+
+.effort-scale-label.is-on {
+  color: var(--text-primary, #fff);
+  font-weight: 600;
+}
+
+.effort-scale-label.is-locked {
+  opacity: 0.35;
+}
+
+.effort-level-note {
+  margin-top: 6px;
+  padding: 7px 0 6px;
+}
+
+[data-theme="light"] .effort-slider {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="light"] .effort-stop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="light"] .effort-thumb {
+  background: #fff;
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.25),
+    0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .effort-spark {
+    animation: none;
+    opacity: 0.5;
+  }
+
+  .effort-fill,
+  .effort-thumb {
+    transition: none;
+  }
+}
