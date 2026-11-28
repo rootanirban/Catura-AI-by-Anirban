@@ -12019,7 +12019,6 @@ body.code-artifact-resizing .code-artifact-resize-handle::after {
   min-width: 0;
 }
 
-
 /* ==========================================================================
    FREEBUFF-STYLE UI, part 2 — top bar, modes, slash menu, mic, mascot,
    chat list, status. Pairs with static/home-ui.js. Keep this block LAST.
@@ -12676,7 +12675,6 @@ body.is-working .history-item.active .history-info::after {
   }
 }
 
-
 /* ==========================================================================
    EFFORT LEVEL — slider (replaces the old list of 5 buttons)
    Five fixed stops (Off … Max). Each model only unlocks the stops it truly
@@ -12749,7 +12747,11 @@ body.is-working .history-item.active .history-info::after {
     #7b5cf2 100%
   );
   clip-path: inset(
-    0 calc((1 - var(--p)) * (100% - var(--effort-thumb)) + var(--effort-thumb) / 2) 0 0
+    0
+      calc(
+        (1 - var(--p)) * (100% - var(--effort-thumb)) + var(--effort-thumb) / 2
+      )
+      0 0
   );
   transition: clip-path 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -12792,9 +12794,7 @@ body.is-working .history-item.active .history-info::after {
 .effort-stop {
   position: absolute;
   top: 50%;
-  left: calc(
-    var(--effort-thumb) / 2 + var(--s) * (100% - var(--effort-thumb))
-  );
+  left: calc(var(--effort-thumb) / 2 + var(--s) * (100% - var(--effort-thumb)));
   width: 4px;
   height: 4px;
   border-radius: 1px;
@@ -12885,9 +12885,7 @@ body.is-working .history-item.active .history-info::after {
 .effort-scale-label {
   position: absolute;
   top: 3px;
-  left: calc(
-    var(--effort-thumb) / 2 + var(--s) * (100% - var(--effort-thumb))
-  );
+  left: calc(var(--effort-thumb) / 2 + var(--s) * (100% - var(--effort-thumb)));
   transform: translateX(-50%);
   font-size: 10.5px;
   color: var(--text-muted, #888);

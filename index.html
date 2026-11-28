@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -143,7 +143,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="static/style.css?v=0.0.515" />
+    <link rel="stylesheet" href="static/style.css?v=0.0.516" />
     <!-- this is CSS linking section -->
 
     <link rel="manifest" href="/manifest.json" />
@@ -429,7 +429,19 @@
           title="Search chats"
           aria-label="Search chats"
         >
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
         </button>
         <button
           type="button"
@@ -471,7 +483,26 @@
           tabindex="0"
           hidden
         >
-          <svg class="sidebar-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"></path><path d="M5 2h14"></path><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"></path><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"></path></svg>
+          <svg
+            class="sidebar-icon"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M5 22h14"></path>
+            <path d="M5 2h14"></path>
+            <path
+              d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"
+            ></path>
+            <path
+              d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"
+            ></path>
+          </svg>
           <span class="quota-label">Messages left</span>
           <span class="quota-badge" id="quotaBadge">15/15</span>
         </div>
@@ -704,33 +735,149 @@
 
       <!-- TOP BAR — Code/Chat switch + current chat title (Freebuff-style) -->
       <header class="topbar" id="topbar">
-        <div class="mode-toggle" id="modeToggle" role="tablist" aria-label="Workspace mode">
+        <div
+          class="mode-toggle"
+          id="modeToggle"
+          role="tablist"
+          aria-label="Workspace mode"
+        >
           <span class="mode-toggle-thumb" aria-hidden="true"></span>
-          <button type="button" role="tab" class="mode-toggle-btn" data-mode="code" aria-selected="true">Code</button>
-          <button type="button" role="tab" class="mode-toggle-btn" data-mode="chat" aria-selected="false">Chat</button>
+          <button
+            type="button"
+            role="tab"
+            class="mode-toggle-btn"
+            data-mode="code"
+            aria-selected="true"
+          >
+            Code
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="mode-toggle-btn"
+            data-mode="chat"
+            aria-selected="false"
+          >
+            Chat
+          </button>
         </div>
         <div class="topbar-title-wrap">
-          <button type="button" class="topbar-title" id="topbarTitle" aria-haspopup="menu" aria-expanded="false">
+          <button
+            type="button"
+            class="topbar-title"
+            id="topbarTitle"
+            aria-haspopup="menu"
+            aria-expanded="false"
+          >
             <span id="topbarTitleText">New chat</span>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
           </button>
           <div class="topbar-menu" id="topbarMenu" role="menu">
-        <button type="button" role="menuitem" class="topbar-menu-item" data-action="rename">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-          Rename
-        </button>
-        <button type="button" role="menuitem" class="topbar-menu-item" data-action="share">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"></line><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"></line></svg>
-          Share
-        </button>
-        <button type="button" role="menuitem" class="topbar-menu-item" data-action="archive">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1.5"></rect><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"></path><line x1="10" y1="13" x2="14" y2="13"></line></svg>
-          Archive
-        </button>
-        <button type="button" role="menuitem" class="topbar-menu-item danger" data-action="delete">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-          Delete chat
-        </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="topbar-menu-item"
+              data-action="rename"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"
+                ></path>
+                <path
+                  d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"
+                ></path>
+              </svg>
+              Rename
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="topbar-menu-item"
+              data-action="share"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="18" cy="5" r="3"></circle>
+                <circle cx="6" cy="12" r="3"></circle>
+                <circle cx="18" cy="19" r="3"></circle>
+                <line x1="8.6" y1="13.5" x2="15.4" y2="17.5"></line>
+                <line x1="15.4" y1="6.5" x2="8.6" y2="10.5"></line>
+              </svg>
+              Share
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="topbar-menu-item"
+              data-action="archive"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="3" y="4" width="18" height="5" rx="1.5"></rect>
+                <path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"></path>
+                <line x1="10" y1="13" x2="14" y2="13"></line>
+              </svg>
+              Archive
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="topbar-menu-item danger"
+              data-action="delete"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path
+                  d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
+                ></path>
+              </svg>
+              Delete chat
+            </button>
           </div>
         </div>
       </header>
@@ -854,9 +1001,30 @@
             <svg id="mascotSvg" viewBox="0 0 64 52" width="56" height="45">
               <path class="m-ear m-ear-l" d="M11 21 L13 3 L28 13 Z"></path>
               <path class="m-ear m-ear-r" d="M53 21 L51 3 L36 13 Z"></path>
-              <rect class="m-head" x="7" y="10" width="50" height="36" rx="14"></rect>
-              <g transform="translate(23 28)"><g class="m-eye"><circle class="m-sclera" r="7.5"></circle><g class="m-look"><circle class="m-pupil" r="3.4"></circle></g></g></g>
-              <g transform="translate(41 28)"><g class="m-eye"><circle class="m-sclera" r="7.5"></circle><g class="m-look"><circle class="m-pupil" r="3.4"></circle></g></g></g>
+              <rect
+                class="m-head"
+                x="7"
+                y="10"
+                width="50"
+                height="36"
+                rx="14"
+              ></rect>
+              <g transform="translate(23 28)">
+                <g class="m-eye">
+                  <circle class="m-sclera" r="7.5"></circle>
+                  <g class="m-look">
+                    <circle class="m-pupil" r="3.4"></circle>
+                  </g>
+                </g>
+              </g>
+              <g transform="translate(41 28)">
+                <g class="m-eye">
+                  <circle class="m-sclera" r="7.5"></circle>
+                  <g class="m-look">
+                    <circle class="m-pupil" r="3.4"></circle>
+                  </g>
+                </g>
+              </g>
               <path class="m-mouth" d="M28 38.5 q4 3.5 8 0"></path>
               <ellipse class="m-hand" cx="17" cy="48" rx="6" ry="4"></ellipse>
               <ellipse class="m-hand" cx="47" cy="48" rx="6" ry="4"></ellipse>
@@ -1044,10 +1212,42 @@
               role="group"
               aria-label="Response mode"
             >
-              <button type="button" class="mode-pill active" data-pill="build" aria-pressed="true" title="Build — answer normally">Build</button>
-              <button type="button" class="mode-pill" data-pill="plan" aria-pressed="false" title="Plan — outline the steps before writing code">Plan</button>
-              <button type="button" class="mode-pill" data-pill="mission" aria-pressed="false" title="Mission — work through a multi-step task with progress reports">Mission</button>
-              <button type="button" class="mode-pill" data-pill="skills" aria-pressed="false" title="Manage skills">Skills</button>
+              <button
+                type="button"
+                class="mode-pill active"
+                data-pill="build"
+                aria-pressed="true"
+                title="Build — answer normally"
+              >
+                Build
+              </button>
+              <button
+                type="button"
+                class="mode-pill"
+                data-pill="plan"
+                aria-pressed="false"
+                title="Plan — outline the steps before writing code"
+              >
+                Plan
+              </button>
+              <button
+                type="button"
+                class="mode-pill"
+                data-pill="mission"
+                aria-pressed="false"
+                title="Mission — work through a multi-step task with progress reports"
+              >
+                Mission
+              </button>
+              <button
+                type="button"
+                class="mode-pill"
+                data-pill="skills"
+                aria-pressed="false"
+                title="Manage skills"
+              >
+                Skills
+              </button>
             </div>
 
             <!-- 🌐 WEB SEARCH CHIP — hidden, no bubble shown -->
@@ -1244,7 +1444,10 @@
                     >
                       <div class="effort-head">
                         <span class="effort-head-title">Effort Level</span>
-                        <span class="effort-head-hint" id="effortNativeHint"></span>
+                        <span
+                          class="effort-head-hint"
+                          id="effortNativeHint"
+                        ></span>
                       </div>
                       <div
                         class="effort-slider is-disabled"
@@ -1258,32 +1461,104 @@
                         aria-valuetext="Not adjustable"
                       >
                         <div class="effort-fill">
-                          <span class="effort-spark" style="--x: 8%; --y: 30%; --d: 0s"></span>
-                          <span class="effort-spark" style="--x: 18%; --y: 68%; --d: 1.1s"></span>
-                          <span class="effort-spark" style="--x: 29%; --y: 40%; --d: 0.5s"></span>
-                          <span class="effort-spark" style="--x: 41%; --y: 72%; --d: 1.7s"></span>
-                          <span class="effort-spark" style="--x: 52%; --y: 28%; --d: 0.9s"></span>
-                          <span class="effort-spark" style="--x: 63%; --y: 62%; --d: 0.2s"></span>
-                          <span class="effort-spark" style="--x: 74%; --y: 36%; --d: 1.4s"></span>
-                          <span class="effort-spark" style="--x: 86%; --y: 70%; --d: 0.7s"></span>
-                          <span class="effort-spark" style="--x: 94%; --y: 32%; --d: 1.9s"></span>
+                          <span
+                            class="effort-spark"
+                            style="--x: 8%; --y: 30%; --d: 0s"
+                          ></span>
+                          <span
+                            class="effort-spark"
+                            style="--x: 18%; --y: 68%; --d: 1.1s"
+                          ></span>
+                          <span
+                            class="effort-spark"
+                            style="--x: 29%; --y: 40%; --d: 0.5s"
+                          ></span>
+                          <span
+                            class="effort-spark"
+                            style="--x: 41%; --y: 72%; --d: 1.7s"
+                          ></span>
+                          <span
+                            class="effort-spark"
+                            style="--x: 52%; --y: 28%; --d: 0.9s"
+                          ></span>
+                          <span
+                            class="effort-spark"
+                            style="--x: 63%; --y: 62%; --d: 0.2s"
+                          ></span>
+                          <span
+                            class="effort-spark"
+                            style="--x: 74%; --y: 36%; --d: 1.4s"
+                          ></span>
+                          <span
+                            class="effort-spark"
+                            style="--x: 86%; --y: 70%; --d: 0.7s"
+                          ></span>
+                          <span
+                            class="effort-spark"
+                            style="--x: 94%; --y: 32%; --d: 1.9s"
+                          ></span>
                         </div>
                         <div class="effort-stops">
-                          <span class="effort-stop" data-effort="off" style="--s: 0.0"></span>
-                          <span class="effort-stop" data-effort="low" style="--s: 0.25"></span>
-                          <span class="effort-stop" data-effort="medium" style="--s: 0.5"></span>
-                          <span class="effort-stop" data-effort="high" style="--s: 0.75"></span>
-                          <span class="effort-stop" data-effort="max" style="--s: 1.0"></span>
+                          <span
+                            class="effort-stop"
+                            data-effort="off"
+                            style="--s: 0"
+                          ></span>
+                          <span
+                            class="effort-stop"
+                            data-effort="low"
+                            style="--s: 0.25"
+                          ></span>
+                          <span
+                            class="effort-stop"
+                            data-effort="medium"
+                            style="--s: 0.5"
+                          ></span>
+                          <span
+                            class="effort-stop"
+                            data-effort="high"
+                            style="--s: 0.75"
+                          ></span>
+                          <span
+                            class="effort-stop"
+                            data-effort="max"
+                            style="--s: 1"
+                          ></span>
                         </div>
                         <span class="effort-value" id="effortValue"></span>
                         <div class="effort-thumb" id="effortThumb"></div>
                       </div>
                       <div class="effort-scale" id="effortScale">
-                        <span class="effort-scale-label" data-effort="off" style="--s: 0.0">Off</span>
-                        <span class="effort-scale-label" data-effort="low" style="--s: 0.25">Low</span>
-                        <span class="effort-scale-label" data-effort="medium" style="--s: 0.5">Medium</span>
-                        <span class="effort-scale-label" data-effort="high" style="--s: 0.75">High</span>
-                        <span class="effort-scale-label" data-effort="max" style="--s: 1.0">Max</span>
+                        <span
+                          class="effort-scale-label"
+                          data-effort="off"
+                          style="--s: 0"
+                          >Off</span
+                        >
+                        <span
+                          class="effort-scale-label"
+                          data-effort="low"
+                          style="--s: 0.25"
+                          >Low</span
+                        >
+                        <span
+                          class="effort-scale-label"
+                          data-effort="medium"
+                          style="--s: 0.5"
+                          >Medium</span
+                        >
+                        <span
+                          class="effort-scale-label"
+                          data-effort="high"
+                          style="--s: 0.75"
+                          >High</span
+                        >
+                        <span
+                          class="effort-scale-label"
+                          data-effort="max"
+                          style="--s: 1"
+                          >Max</span
+                        >
                       </div>
                       <div class="effort-level-note" id="effortLevelNote"></div>
                     </div>
@@ -1643,7 +1918,20 @@
               aria-pressed="false"
               hidden
             >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><line x1="12" y1="18" x2="12" y2="22"></line></svg>
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+                <path d="M5 11a7 7 0 0 0 14 0"></path>
+                <line x1="12" y1="18" x2="12" y2="22"></line>
+              </svg>
             </button>
 
             <button
@@ -1969,18 +2257,18 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
 
     <!-- ✅ CACHE BUSTING - VERSION PARAMETER -->
-    <script src="static/firebase-config.js?v=0.0.515"></script>
-    <script src="static/live-sync.js?v=0.0.515"></script>
-    <script src="static/logic.js?v=0.0.515"></script>
-    <script src="static/home-ui.js?v=0.0.515"></script>
-    <script src="static/feedback.js?v=0.0.515"></script>
-    <script src="static/file-upload.js?v=0.0.515"></script>
+    <script src="static/firebase-config.js?v=0.0.516"></script>
+    <script src="static/live-sync.js?v=0.0.516"></script>
+    <script src="static/logic.js?v=0.0.516"></script>
+    <script src="static/home-ui.js?v=0.0.516"></script>
+    <script src="static/feedback.js?v=0.0.516"></script>
+    <script src="static/file-upload.js?v=0.0.516"></script>
 
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker
-            .register("/service-worker.js?v=0.0.515")
+            .register("/service-worker.js?v=0.0.516")
             .catch((err) =>
               console.warn("Service worker registration failed:", err),
             );

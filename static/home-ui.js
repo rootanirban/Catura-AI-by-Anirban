@@ -47,7 +47,8 @@
     const fn = window[name];
     return typeof fn === "function" ? fn(...args) : undefined;
   };
-  const isHome = () => !!$("app") && $("app").classList.contains("greeting-mode");
+  const isHome = () =>
+    !!$("app") && $("app").classList.contains("greeting-mode");
 
   const state = {
     mode: store.get("catura_ui_mode", "code") === "chat" ? "chat" : "code",
@@ -220,13 +221,50 @@
     if (state.mode !== "code") applyMode("code");
   };
   const COMMANDS = [
-    { name: "build", desc: "Answer normally", run: () => { ensureCode(); setPill("build"); } },
-    { name: "plan", desc: "Outline the steps before writing code", run: () => { ensureCode(); setPill("plan"); } },
-    { name: "mission", desc: "Work through a multi-step task", run: () => { ensureCode(); setPill("mission"); } },
-    { name: "search", desc: "Toggle forced web search", run: () => call("toggleWebSearch") },
-    { name: "skills", desc: "Manage skills", run: () => call("openSkillsPanel") },
-    { name: "connectors", desc: "Connect apps", run: () => call("openConnectorsPanel") },
-    { name: "ghost", desc: "Toggle ghost chat (nothing is saved)", run: () => call("toggleGhostChat") },
+    {
+      name: "build",
+      desc: "Answer normally",
+      run: () => {
+        ensureCode();
+        setPill("build");
+      },
+    },
+    {
+      name: "plan",
+      desc: "Outline the steps before writing code",
+      run: () => {
+        ensureCode();
+        setPill("plan");
+      },
+    },
+    {
+      name: "mission",
+      desc: "Work through a multi-step task",
+      run: () => {
+        ensureCode();
+        setPill("mission");
+      },
+    },
+    {
+      name: "search",
+      desc: "Toggle forced web search",
+      run: () => call("toggleWebSearch"),
+    },
+    {
+      name: "skills",
+      desc: "Manage skills",
+      run: () => call("openSkillsPanel"),
+    },
+    {
+      name: "connectors",
+      desc: "Connect apps",
+      run: () => call("openConnectorsPanel"),
+    },
+    {
+      name: "ghost",
+      desc: "Toggle ghost chat (nothing is saved)",
+      run: () => call("toggleGhostChat"),
+    },
     { name: "new", desc: "Start a new chat", run: () => call("newChat") },
     { name: "share", desc: "Share this chat", run: () => call("shareChat") },
     { name: "code", desc: "Switch to Code mode", run: () => applyMode("code") },
@@ -361,7 +399,8 @@
       };
       rec.onresult = (e) => {
         let text = "";
-        for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
+        for (let i = 0; i < e.results.length; i++)
+          text += e.results[i][0].transcript;
         const sep = base && !/\s$/.test(base) ? " " : "";
         input.value = base + sep + text.trimStart();
         input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -464,7 +503,11 @@
     if (isHome()) return "New chat";
     const fromList = activeHistoryTitle();
     if (fromList) return fromList;
-    if (typeof chatTitle === "string" && chatTitle && chatTitle !== "New Chat") {
+    if (
+      typeof chatTitle === "string" &&
+      chatTitle &&
+      chatTitle !== "New Chat"
+    ) {
       return chatTitle;
     }
     return "New chat";
@@ -536,7 +579,8 @@
   let openingHistory = false;
   function ensureHistoryOpen() {
     const trigger = $("historyAccordionTrigger");
-    if (!trigger || trigger.classList.contains("open") || openingHistory) return;
+    if (!trigger || trigger.classList.contains("open") || openingHistory)
+      return;
     if (typeof currentUser === "undefined" || !currentUser) return;
     openingHistory = true;
     Promise.resolve(call("showHistory")).finally(() => {
@@ -548,7 +592,10 @@
     const wrap = $("historySearchWrap");
     const input = $("historySearchInput");
     if (!wrap) return;
-    const show = typeof force === "boolean" ? force : !wrap.classList.contains("show-search");
+    const show =
+      typeof force === "boolean"
+        ? force
+        : !wrap.classList.contains("show-search");
     wrap.classList.toggle("show-search", show);
     if (show) {
       input?.focus();
@@ -570,7 +617,11 @@
         toggleSearch(true);
       } else if (e.key === "/" && !mod) {
         const t = e.target;
-        const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+        const typing =
+          t &&
+          (t.tagName === "INPUT" ||
+            t.tagName === "TEXTAREA" ||
+            t.isContentEditable);
         if (!typing) {
           e.preventDefault();
           const input = $("input");
@@ -597,7 +648,8 @@
       el.className = "working-status";
       el.setAttribute("role", "status");
       el.setAttribute("aria-live", "polite");
-      el.innerHTML = '<span class="working-dot"></span><span class="working-text"></span>';
+      el.innerHTML =
+        '<span class="working-dot"></span><span class="working-text"></span>';
       $("inputArea")?.appendChild(el);
     }
     return el;
@@ -609,7 +661,10 @@
     if (box.querySelectorAll(".user-msg-wrapper").length !== 1) return; // only at the start of a brand-new chat
     const d = document.createElement("div");
     d.className = "chat-time-divider";
-    const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const time = new Date().toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
     d.textContent = `Today ${time}`;
     box.insertBefore(d, box.firstChild);
   }

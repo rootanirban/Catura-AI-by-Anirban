@@ -7085,7 +7085,6 @@ window.toggleWebSearch = function () {
   }
 };
 
-
 // eslint-disable-next-line no-unused-vars -- called from inline onclick in index.html
 function togglePlusMenu(e) {
   e.stopPropagation();
@@ -7751,10 +7750,15 @@ function paintEffortSlider(pos, labelIdx) {
   if (hint) hint.textContent = caps ? effortNativeName(caps, level) : "";
 
   slider.setAttribute("aria-valuenow", String(labelIdx));
-  slider.setAttribute("aria-valuetext", caps ? effortCap(level) : "Not adjustable");
-  document.querySelectorAll("#effortScale .effort-scale-label").forEach((el) => {
-    el.classList.toggle("is-on", el.getAttribute("data-effort") === level);
-  });
+  slider.setAttribute(
+    "aria-valuetext",
+    caps ? effortCap(level) : "Not adjustable",
+  );
+  document
+    .querySelectorAll("#effortScale .effort-scale-label")
+    .forEach((el) => {
+      el.classList.toggle("is-on", el.getAttribute("data-effort") === level);
+    });
 }
 
 function renderEffortPanel() {
@@ -7871,8 +7875,10 @@ window.renderEffortPanel = renderEffortPanel;
     const cur = EFFORT_LEVELS.indexOf(getEffortLevel(selectedModel));
     const at = Math.max(0, sup.indexOf(cur));
     let next = null;
-    if (e.key === "ArrowRight" || e.key === "ArrowUp") next = sup[Math.min(sup.length - 1, at + 1)];
-    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = sup[Math.max(0, at - 1)];
+    if (e.key === "ArrowRight" || e.key === "ArrowUp")
+      next = sup[Math.min(sup.length - 1, at + 1)];
+    else if (e.key === "ArrowLeft" || e.key === "ArrowDown")
+      next = sup[Math.max(0, at - 1)];
     else if (e.key === "Home") next = sup[0];
     else if (e.key === "End") next = sup[sup.length - 1];
     if (next === null) return;
