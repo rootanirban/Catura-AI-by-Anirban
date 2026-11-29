@@ -7150,6 +7150,7 @@ const MODEL_ICONS = {
   gemini4hydrogen: "gemini.png",
   apep: "catura.png",
   cohere: "Cohere.png",
+  cohere_plus: "Cohere.png",
   gemma: "google.png",
   gemma4: "google.png",
   glm: "GLM.png",
@@ -7236,6 +7237,7 @@ window.toggleModelSelector = function (e) {
         "omni",
         "glm",
         "cohere",
+        "cohere_plus",
         "muse_glimmer",
         "gpt6_luna",
       ];
@@ -7299,6 +7301,7 @@ window.toggleModelSelector = function (e) {
         "nemotron",
         "omni",
         "cohere",
+        "cohere_plus",
         "glm",
         "muse_glimmer",
         "gpt6_luna",
@@ -7645,6 +7648,18 @@ const EFFORT_CAPS = {
   muse_glimmer: {
     default: "high",
     levels: { off: false, high: true },
+  },
+  // Cohere Command A+: thinking {type, token_budget}. Values are the budget hint
+  // shown next to the label (keep keys in sync with EFFORT_CAPS in main.py).
+  cohere_plus: {
+    default: "high",
+    levels: {
+      off: "disabled",
+      low: "1K",
+      medium: "4K",
+      high: "12K",
+      max: "31K",
+    },
   },
 };
 

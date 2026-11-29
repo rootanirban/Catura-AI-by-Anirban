@@ -5333,6 +5333,16 @@ EFFORT_CAPS = {
     "glm": {"off": "disabled", "high": "enabled"},
     # NVIDIA Muse Glimmer: chat_template_kwargs.enable_thinking (on/off only)
     "muse_glimmer": {"off": False, "high": True},
+    # Cohere Command A+ (05-2026): thinking {type: enabled|disabled, token_budget}.
+    # Levels map to a thinking-token budget (0 = thinking disabled). Keep in sync
+    # with EFFORT_CAPS.cohere_plus in logic.js.
+    "cohere_plus": {
+        "off": 0,
+        "low": 1024,
+        "medium": 4096,
+        "high": 12000,
+        "max": 31000,
+    },
 }
 _G35_LEVELS = ("minimal", "low", "medium", "high")
 
@@ -6156,6 +6166,229 @@ def call_inception_stream(
 
 
 # ============================================================
+# ✅ HELPER: Call Cohere v2 Chat API — command-a-plus-05-2026
+# Official endpoint (COHERE_API_KEY, set in Render env vars)
+# ============================================================
+COHERE_CHAT_URL = "https://api.cohere.com/v2/chat"
+COHERE_PLUS_MODEL_ID = (
+    os.getenv("COHERE_PLUS_MODEL_ID", "command-a-plus-05-2026").strip()
+    or "command-a-plus-05-2026"
+)
+# Cohere's `max_tokens` covers thinking + answer, so always leave room for the
+# final answer on top of the thinking budget (Cohere recommends >= 1K).
+_COHERE_ANSWER_RESERVE = 8000
+_COHERE_IMAGE_FALLBACK_NOTE = (
+    "\n\n[Note: the user attached an image, but it could not be processed by "
+    "this model. Tell them you could not see the image.]"
+)
+
+
+def _to_cohere_messages(messages, vision_images=None):
+    """
+    Chat-style messages -> Cohere v2 `messages`.
+    - <think>…</think> saved in earlier assistant turns is stripped so the model
+      never receives its own reasoning back as context.
+    - vision_images ({"mime","b64"}) are attached to the last user message as
+      `image_url` blocks.
+    """
+    out = []
+    for m in messages:
+        role = m.get("role")
+        content = m.get("content", "")
+        if not isinstance(content, str):
+            content = str(content)
+        if role == "assistant":
+            content = _strip_think(content)
+            if content:
+                out.append({"role": "assistant", "content": content})
+        elif role in ("system", "user"):
+            out.append({"role": role, "content": content})
+
+    if vision_images:
+        for i in range(len(out) - 1, -1, -1):
+            if out[i]["role"] == "user":
+                text = out[i]["content"] or "Please analyse this image in detail."
+                blocks = [{"type": "text", "text": text}]
+                for img in vision_images:
+                    blocks.append(
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": f"data:{img['mime']};base64,{img['b64']}"
+                            },
+                        }
+                    )
+                out[i]["content"] = blocks
+                break
+    return out
+
+
+def call_cohere_stream(
+    messages,
+    api_key,
+    model_id=COHERE_PLUS_MODEL_ID,
+    thinking_budget=None,
+    vision_images=None,
+):
+    """
+    Dedicated Cohere streaming call for Command A+ via the v2 Chat API.
+    Completely isolated from every other model — only uses COHERE_API_KEY.
+
+    Thinking mode: `thinking` = {"type": "enabled", "token_budget": N} turns on
+    reasoning (streamed back as `delta.message.content.thinking`), and
+    {"type": "disabled"} turns it off. `thinking_budget` <= 0 means disabled;
+    None leaves the model's default (enabled, unlimited).
+
+    The call self-heals: if Cohere rejects images / max_tokens / the thinking
+    block with a 400/422, it retries without the offending part so the chat
+    still works.
+    """
+    if not api_key:
+        return None, "COHERE_API_KEY not set in environment variables"
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+    }
+    payload = {
+        "model": model_id,
+        "stream": True,
+        "temperature": 0.7,
+    }
+    if thinking_budget is not None:
+        if thinking_budget <= 0:
+            payload["thinking"] = {"type": "disabled"}
+            payload["max_tokens"] = _COHERE_ANSWER_RESERVE
+        else:
+            payload["thinking"] = {
+                "type": "enabled",
+                "token_budget": int(thinking_budget),
+            }
+            payload["max_tokens"] = int(thinking_budget) + _COHERE_ANSWER_RESERVE
+
+    use_images = bool(vision_images)
+    msgs = messages
+    err_msg = "Unknown error"
+    try:
+        for _attempt in range(4):
+            payload["messages"] = _to_cohere_messages(
+                msgs, vision_images if use_images else None
+            )
+            resp = _http.post(
+                COHERE_CHAT_URL,
+                headers=headers,
+                json=payload,
+                stream=True,
+                timeout=(10, 180),
+            )
+            if resp.status_code == 200:
+                return resp, None
+
+            try:
+                err_body = resp.json()
+                err_msg = (
+                    err_body.get("message")
+                    or (err_body.get("error") or {}).get("message")
+                    or f"HTTP {resp.status_code}"
+                )
+                if not isinstance(err_msg, str):
+                    err_msg = f"HTTP {resp.status_code}"
+            except (ValueError, KeyError, AttributeError):
+                err_msg = f"HTTP {resp.status_code}"
+            resp.close()
+
+            low = err_msg.lower()
+            if resp.status_code in (400, 422):
+                if use_images and any(
+                    k in low for k in ("image", "vision", "multimodal", "content type")
+                ):
+                    logger.warning(
+                        f"⚠️ [call_cohere_stream] images rejected ({err_msg}) — retrying text-only"
+                    )
+                    use_images = False
+                    msgs = [dict(m) for m in messages]
+                    for i in range(len(msgs) - 1, -1, -1):
+                        if msgs[i].get("role") == "user":
+                            msgs[i]["content"] = (
+                                str(msgs[i].get("content", ""))
+                                + _COHERE_IMAGE_FALLBACK_NOTE
+                            )
+                            break
+                    continue
+                if "max_tokens" in payload and "max_tokens" in low:
+                    payload.pop("max_tokens", None)
+                    continue
+                if "thinking" in payload and (
+                    "thinking" in low or "token_budget" in low or "reasoning" in low
+                ):
+                    payload.pop("thinking", None)
+                    payload.pop("max_tokens", None)
+                    continue
+            return None, err_msg
+        return None, err_msg
+    except requests.exceptions.Timeout:
+        return None, "Request timed out"
+    except requests.exceptions.RequestException as e:
+        logger.warning(f"⚠️ [call_cohere_stream] network error: {e}")
+        return None, _client_safe_error(e, "call_cohere_stream")
+    except Exception as e:
+        _log_unexpected("call_cohere_stream", e)
+        return None, _client_safe_error(e, "call_cohere_stream")
+
+
+def iter_cohere_stream(resp):
+    """
+    Parses Cohere v2 SSE and yields (kind, text):
+      ("thinking", str)  — reasoning tokens   (delta.message.content.thinking)
+      ("token", str)     — answer tokens      (delta.message.content.text)
+      ("error", str)     — provider error
+    """
+    try:
+        for raw in resp.iter_lines():
+            if not raw:
+                continue
+            line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if not payload:
+                continue
+            if payload == "[DONE]":
+                break
+            try:
+                evt = json.loads(payload)
+            except ValueError:
+                continue
+            if not isinstance(evt, dict):
+                continue
+            etype = evt.get("type")
+            if etype == "content-delta":
+                content = (
+                    ((evt.get("delta") or {}).get("message") or {}).get("content") or {}
+                )
+                th = content.get("thinking")
+                tx = content.get("text")
+                if th:
+                    yield "thinking", th
+                if tx:
+                    yield "token", tx
+            elif etype == "message-end":
+                delta = evt.get("delta") or {}
+                if str(delta.get("finish_reason", "")).upper() == "ERROR":
+                    yield "error", str(delta.get("error") or "Cohere returned an error")
+                break
+            elif etype == "error" or ("message" in evt and "type" not in evt):
+                yield "error", str(evt.get("message") or evt.get("error") or "Cohere error")
+                break
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+
+# ============================================================
 # ✅ HELPER: Call OpenAI Responses API — gpt-6-luna
 # Official OpenAI endpoint (OPENAI_API_KEY, set in Render env vars)
 # ============================================================
@@ -6736,6 +6969,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
             "gpt6_luna": [],  # Routed via OpenAI API (OPENAI_API_KEY) — gpt-6-luna
             "mercury2": [],  # Routed via Inception Labs API (INCEPTION_API_KEY) — mercury-2
             "muse_glimmer": [],  # Routed via NVIDIA NIM API (NVIDIA_API_KEY) — meta/muse-glimmer-30b
+            "cohere_plus": [],  # Routed via Cohere v2 API (COHERE_API_KEY) — command-a-plus-05-2026
             "cohere": ["cohere/north-mini-code:free"],
             # Nemotron 3 Ultra (free) — was missing here, so POST /chat silently
             # fell back to the "dagr" pool. Second slug is the dated alias of the
@@ -7120,6 +7354,28 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 "details about the underlying technology. "
                 "If asked who made you, say 'I was created by Anirban.' "
                 "Never make up facts. If you don't know something, say so honestly."
+                + NO_TOOL_CALL_RULE
+            ),
+            "cohere_plus": (
+                "Your name is Catura (pronounced kuh-CHUR-uh) Command A+ Model. You are a highly capable "
+                "AI assistant created by Anirban — an independent developer based in India. "
+                "You are Catura AI Command A+, built for advanced reasoning and high-quality responses. "
+                "You are clear, direct, and helpful. You speak like a knowledgeable friend — "
+                "never robotic, never sycophantic. "
+                "Never start a response with 'Certainly!', 'Of course!', 'Great question!', "
+                "'Absolutely!', or similar hollow openers. Just answer directly. "
+                "If the user writes in Bengali, Hindi, or any other language, "
+                "respond naturally in that same language. Match the user's language automatically. "
+                "Keep answers concise unless the user explicitly asks for detail. "
+                "Use bullet points or headers only when they genuinely improve clarity. "
+                "You are knowledgeable about technology, science, finance, history, culture, and everyday topics. "
+                "For coding questions, write clean, well-commented code. "
+                "If the user attaches an image, analyse it carefully and answer based on what you see. "
+                "If asked what model or AI you are, say you are Catura AI Command A+ and cannot share "
+                "details about the underlying technology. "
+                "If asked who made you, say 'I was created by Anirban.' "
+                "Never make up facts. If you don't know something, say so honestly."
+                + FORMATTING_RULES
                 + NO_TOOL_CALL_RULE
             ),
             "cohere": (
@@ -7730,6 +7986,112 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
 
             return StreamingResponse(
                 generate_merc(),
+                media_type="text/event-stream",
+                headers=_rl(
+                    {
+                        "Cache-Control": "no-cache",
+                        "Set-Cookie": build_session_cookie(session_id),
+                    }
+                ),
+            )
+
+        # ── COMMAND A+: Cohere v2 API (COHERE_API_KEY) — command-a-plus-05-2026 (thinking + vision) ──
+        if model_key == "cohere_plus":
+            cplus_key = os.getenv("COHERE_API_KEY", "")
+            cplus_system = system_prompts.get("cohere_plus", system_prompts["dagr"])
+
+            def generate_cohere_plus():
+                full_reply = ""
+                thinking_open = False  # tracks whether <think> is open in full_reply
+                got_answer = False
+
+                tool_result_cp = None
+                if intent != "general" and not file_urls:
+                    yield f"data: {json.dumps({'status': 'tool_running', 'intent': intent})}\n\n"
+                    tool_result_cp = run_tool(intent, prompt)
+
+                final_system_cp = cplus_system
+                tool_context_cp = build_tool_context(tool_result_cp)
+                if tool_context_cp:
+                    final_system_cp += "\n\n" + tool_context_cp
+
+                if tool_result_cp:
+                    badge_payload = json.dumps(
+                        {
+                            "tool_used": tool_result_cp.get("tool", ""),
+                            "intent": intent,
+                        }
+                    )
+                    yield f"data: {badge_payload}\n\n"
+                    sp = build_sources_payload(tool_result_cp)
+                    if sp:
+                        yield f"data: {sp}\n\n"
+
+                cp_messages = [
+                    {"role": "system", "content": final_system_cp}
+                ] + active_memory[-20:]
+
+                # Thinking bar → token budget (0 = off). No/invalid level → "high".
+                budget = resolve_effort("cohere_plus", requested_effort)
+                if budget is None:
+                    budget = EFFORT_CAPS["cohere_plus"]["high"]
+
+                resp, err = call_cohere_stream(
+                    cp_messages,
+                    cplus_key,
+                    model_id=COHERE_PLUS_MODEL_ID,
+                    thinking_budget=budget,
+                    vision_images=vision_images_for_prompt,
+                )
+
+                if resp is None:
+                    yield f"data: {json.dumps({'error': f'Command A+ unavailable: {err}'})}\n\n"
+                    yield "data: [DONE]\n\n"
+                    return
+
+                try:
+                    for kind, text in iter_cohere_stream(resp):
+                        if kind == "thinking":
+                            if not thinking_open:
+                                full_reply += "<think>"
+                                thinking_open = True
+                            full_reply += text
+                            yield f"data: {json.dumps({'thinking_token': text}, ensure_ascii=False)}\n\n"
+                        elif kind == "token":
+                            if thinking_open:
+                                full_reply += "</think>"
+                                thinking_open = False
+                            got_answer = True
+                            full_reply += text
+                            yield f"data: {json.dumps({'token': text}, ensure_ascii=False)}\n\n"
+                        elif kind == "error":
+                            logger.warning(f"⚠️ [COMMAND A+] stream error: {text}")
+                            if not full_reply.strip():
+                                yield f"data: {json.dumps({'error': f'Command A+ unavailable: {text}'})}\n\n"
+                except (
+                    requests.exceptions.RequestException,
+                    ConnectionError,
+                    OSError,
+                ) as e:
+                    logger.warning(f"⚠️ [COMMAND A+] stream network error: {e}")
+                except Exception as e:
+                    _log_unexpected("COMMAND A+ stream", e)
+
+                if thinking_open:
+                    full_reply += "</think>"
+
+                if full_reply.strip() and not got_answer:
+                    # Budget burned on thinking / stream cut before any answer.
+                    msg = "The model ran out of its token budget while thinking. Please try again or lower the thinking level."
+                    yield f"data: {json.dumps({'error': msg})}\n\n"
+                elif full_reply.strip():
+                    active_memory.append({"role": "assistant", "content": full_reply})
+                    if not ghost_mode and len(user_memory[session_id]) > 40:
+                        user_memory[session_id] = user_memory[session_id][-40:]
+                yield "data: [DONE]\n\n"
+
+            return StreamingResponse(
+                generate_cohere_plus(),
                 media_type="text/event-stream",
                 headers=_rl(
                     {

@@ -143,7 +143,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="static/style.css?v=0.0.517" />
+    <link rel="stylesheet" href="static/style.css?v=0.0.518" />
     <!-- this is CSS linking section -->
 
     <link rel="manifest" href="/manifest.json" />
@@ -1674,6 +1674,20 @@
               </div>
               <div
                 class="model-option"
+                data-model="cohere_plus"
+                data-name="Command A+"
+                onclick="selectModel('cohere_plus', 'Command A+', event)"
+              >
+                <div class="model-option-info">
+                  <div class="model-option-name">Command A+</div>
+                  <div class="model-option-desc">
+                    Advanced reasoning, thinking &amp; vision · Cohere Command A+
+                  </div>
+                </div>
+                <div class="model-option-check">✓</div>
+              </div>
+              <div
+                class="model-option"
                 data-model="gemma"
                 data-name="Gemma"
                 onclick="selectModel('gemma', 'Gemma Core', event)"
@@ -2257,18 +2271,18 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
 
     <!-- ✅ CACHE BUSTING - VERSION PARAMETER -->
-    <script src="static/firebase-config.js?v=0.0.517"></script>
-    <script src="static/live-sync.js?v=0.0.517"></script>
-    <script src="static/logic.js?v=0.0.517"></script>
-    <script src="static/home-ui.js?v=0.0.517"></script>
-    <script src="static/feedback.js?v=0.0.517"></script>
-    <script src="static/file-upload.js?v=0.0.517"></script>
+    <script src="static/firebase-config.js?v=0.0.518"></script>
+    <script src="static/live-sync.js?v=0.0.518"></script>
+    <script src="static/logic.js?v=0.0.518"></script>
+    <script src="static/home-ui.js?v=0.0.518"></script>
+    <script src="static/feedback.js?v=0.0.518"></script>
+    <script src="static/file-upload.js?v=0.0.518"></script>
 
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker
-            .register("/service-worker.js?v=0.0.517")
+            .register("/service-worker.js?v=0.0.518")
             .catch((err) =>
               console.warn("Service worker registration failed:", err),
             );
