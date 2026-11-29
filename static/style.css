@@ -12935,3 +12935,9 @@ body.is-working .history-item.active .history-info::after {
     transition: none;
   }
 }
+
+/* ── Chat mode talks to a single model: no model picker ─────────────────── */
+body[data-mode="chat"] .model-selector-wrap,
+body[data-mode="chat"] .model-dropdown {
+  display: none !important;
+}

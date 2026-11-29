@@ -13,7 +13,8 @@
    - "Messages left" counter from the server's rate-limit headers
    - "Working for Ns" status and a start-of-chat time divider
    ========================================================================== */
-/* global currentSessionId, chatTitle, currentUser, ghostChatEnabled, displayGreeting */
+/* global currentSessionId, chatTitle, currentUser, ghostChatEnabled, displayGreeting, closeAllModelMenus */
+/* global selectedModel:writable */
 (function () {
   "use strict";
 
@@ -55,6 +56,51 @@
     pill: "build", // build | plan | mission
   };
 
+  /* ───────────────────────── One model in Chat mode ─────────────────────────
+     Code mode: every model is shown and selectable (the normal picker).
+     Chat mode: the picker is hidden and the app always talks to ONE model.
+     Change CHAT_MODEL to pick a different one (id = the key used in
+     selectModel('<id>', '<name>') in index.html). */
+
+  const CHAT_MODEL = { id: "dagr", name: "Dagr" };
+  let savedCodeModel = null; // the model the user had in Code mode
+
+  // Same effect as selectModel() in logic.js, minus the toast, the "recent
+  // models" entry and the Puter info popup — this is an automatic switch.
+  function silentSelectModel(id, name) {
+    if (typeof selectedModel === "undefined") return;
+    selectedModel = id;
+    const nameEl = $("modelName");
+    if (nameEl) nameEl.textContent = name;
+    document
+      .querySelectorAll(".model-option")
+      .forEach((o) => o.classList.remove("active"));
+    const opt = document.querySelector(`[data-model="${id}"]`);
+    if (opt) opt.classList.add("active");
+    if (typeof window.renderEffortPanel === "function")
+      window.renderEffortPanel();
+    if (typeof closeAllModelMenus === "function") closeAllModelMenus();
+  }
+
+  function syncModelToMode(mode) {
+    if (typeof selectedModel === "undefined") return;
+    if (mode === "chat") {
+      if (selectedModel !== CHAT_MODEL.id) {
+        const nameEl = $("modelName");
+        savedCodeModel = {
+          id: selectedModel,
+          name: nameEl ? nameEl.textContent.trim() : selectedModel,
+        };
+        silentSelectModel(CHAT_MODEL.id, CHAT_MODEL.name);
+      } else if (typeof closeAllModelMenus === "function") {
+        closeAllModelMenus();
+      }
+    } else if (savedCodeModel) {
+      silentSelectModel(savedCodeModel.id, savedCodeModel.name);
+      savedCodeModel = null;
+    }
+  }
+
   /* ───────────────────────── Mode + pills ───────────────────────── */
 
   function updatePlaceholder() {
@@ -84,6 +130,7 @@
     const run = () => {
       state.mode = mode;
       document.body.dataset.mode = mode;
+      syncModelToMode(mode);
       if (mode === "chat") setPill("build");
       document.querySelectorAll("#modeToggle .mode-toggle-btn").forEach((b) => {
         b.setAttribute("aria-selected", String(b.dataset.mode === mode));
