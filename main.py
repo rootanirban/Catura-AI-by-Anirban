@@ -5323,8 +5323,8 @@ EFFORT_CAPS = {
         "medium": "medium",
         "high": "high",
     },
-    # Mercury 2: reasoning_effort instant|low|medium|high
-    "mercury2": {"off": "instant", "low": "low", "medium": "medium", "high": "high"},
+    # mercury 3: reasoning_effort instant|low|medium|high
+    "mercury3": {"off": "instant", "low": "low", "medium": "medium", "high": "high"},
     # Groq Qwen 3.8 27B: reasoning_effort none|low|medium|high
     "sambhav": {"off": "none", "low": "low", "medium": "medium", "high": "high"},
     # Groq GPT-OSS 120B: reasoning_effort low|medium|high (cannot be turned off)
@@ -6107,19 +6107,19 @@ def call_zai_stream(messages, api_key, thinking=None):
 
 
 # ============================================================
-# ✅ HELPER: Call Inception Labs API — mercury-2
+# ✅ HELPER: Call Inception Labs API — mercury-3
 # OpenAI-compatible endpoint at api.inceptionlabs.ai (INCEPTION_API_KEY)
 # ============================================================
 def call_inception_stream(
-    messages, api_key, model_id="mercury-2", reasoning_effort="high"
+    messages, api_key, model_id="mercury-3", reasoning_effort="high"
 ):
     """
-    Dedicated Inception Labs streaming function for Mercury 2 (diffusion LLM).
+    Dedicated Inception Labs streaming function for mercury 3 (diffusion LLM).
     Uses Inception's official OpenAI-compatible endpoint. Completely isolated
     from all other models — does NOT touch any other API key.
 
     Thinking mode: unlike models that toggle reasoning via
-    chat_template_kwargs.enable_thinking), Inception's Mercury 2 exposes a
+    chat_template_kwargs.enable_thinking), Inception's mercury 3 exposes a
     top-level `reasoning_effort` field ("instant" | "low" | "medium" | "high").
     Passing "high" turns on full extended thinking; the model streams its
     reasoning back in the `reasoning_content` delta field, same shape as
@@ -6348,7 +6348,9 @@ def iter_cohere_stream(resp):
         for raw in resp.iter_lines():
             if not raw:
                 continue
-            line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+            line = (
+                raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+            )
             if not line.startswith("data:"):
                 continue
             payload = line[5:].strip()
@@ -6364,9 +6366,9 @@ def iter_cohere_stream(resp):
                 continue
             etype = evt.get("type")
             if etype == "content-delta":
-                content = (
-                    ((evt.get("delta") or {}).get("message") or {}).get("content") or {}
-                )
+                content = ((evt.get("delta") or {}).get("message") or {}).get(
+                    "content"
+                ) or {}
                 th = content.get("thinking")
                 tx = content.get("text")
                 if th:
@@ -6379,7 +6381,9 @@ def iter_cohere_stream(resp):
                     yield "error", str(delta.get("error") or "Cohere returned an error")
                 break
             elif etype == "error" or ("message" in evt and "type" not in evt):
-                yield "error", str(evt.get("message") or evt.get("error") or "Cohere error")
+                yield "error", str(
+                    evt.get("message") or evt.get("error") or "Cohere error"
+                )
                 break
     finally:
         try:
@@ -6967,7 +6971,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
             "nivo": [],  # Routed via Groq API (GROQ_API_KEY) — see generate_nivo()
             "glm": [],  # Routed via Z.ai API (ZAI_API_KEY) — glm-4.7-flash (free)
             "gpt6_luna": [],  # Routed via OpenAI API (OPENAI_API_KEY) — gpt-6-luna
-            "mercury2": [],  # Routed via Inception Labs API (INCEPTION_API_KEY) — mercury-2
+            "mercury3": [],  # Routed via Inception Labs API (INCEPTION_API_KEY) — mercury-3
             "muse_glimmer": [],  # Routed via NVIDIA NIM API (NVIDIA_API_KEY) — meta/muse-glimmer-30b
             "cohere_plus": [],  # Routed via Cohere v2 API (COHERE_API_KEY) — command-a-plus-05-2026
             "cohere": ["cohere/north-mini-code:free"],
@@ -7316,10 +7320,10 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 "Never make up facts. If you don't know something, say so honestly."
                 + NO_TOOL_CALL_RULE
             ),
-            "mercury2": (
-                "Your name is Catura (pronounced kuh-CHUR-uh) Mercury 2 Model. You are a highly capable "
+            "mercury3": (
+                "Your name is Catura (pronounced kuh-CHUR-uh) mercury 3 Model. You are a highly capable "
                 "AI assistant created by Anirban — an independent developer based in India. "
-                "You are Catura AI Mercury 2, built for extremely fast, high-quality responses. "
+                "You are Catura AI mercury 3, built for extremely fast, high-quality responses. "
                 "You are clear, direct, and helpful. You speak like a knowledgeable friend — "
                 "never robotic, never sycophantic. "
                 "Never start a response with 'Certainly!', 'Of course!', 'Great question!', "
@@ -7330,7 +7334,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 "Use bullet points or headers only when they genuinely improve clarity. "
                 "You are knowledgeable about technology, science, finance, history, culture, and everyday topics. "
                 "For coding questions, write clean, well-commented code. "
-                "If asked what model or AI you are, say you are Catura AI Mercury 2 and cannot share "
+                "If asked what model or AI you are, say you are Catura AI mercury 3 and cannot share "
                 "details about the underlying technology. "
                 "If asked who made you, say 'I was created by Anirban.' "
                 "Never make up facts. If you don't know something, say so honestly."
@@ -7869,10 +7873,10 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 ),
             )
 
-        # ── MERCURY 2: Inception Labs API (INCEPTION_API_KEY) — mercury-2 ──
-        if model_key == "mercury2":
+        # ── mercury 3: Inception Labs API (INCEPTION_API_KEY) — mercury-3 ──
+        if model_key == "mercury3":
             merc_key = os.getenv("INCEPTION_API_KEY", "")
-            merc_system = system_prompts.get("mercury2", system_prompts["dagr"])
+            merc_system = system_prompts.get("mercury3", system_prompts["dagr"])
 
             def generate_merc():
                 full_reply = ""
@@ -7908,14 +7912,14 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 resp, err = call_inception_stream(
                     merc_messages,
                     merc_key,
-                    model_id="mercury-2",
+                    model_id="mercury-3",
                     reasoning_effort=(
-                        resolve_effort("mercury2", requested_effort) or "high"
+                        resolve_effort("mercury3", requested_effort) or "high"
                     ),
                 )
 
                 if resp is None:
-                    yield f"data: {json.dumps({'error': f'Mercury 2 unavailable: {err}'})}\n\n"
+                    yield f"data: {json.dumps({'error': f'mercury 3 unavailable: {err}'})}\n\n"
                     yield "data: [DONE]\n\n"
                     return
 
@@ -7933,7 +7937,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                             chunk = json.loads(payload)
                             if "error" in chunk:
                                 logger.warning(
-                                    f"⚠️ [MERCURY 2] mid-stream error: {chunk['error']}"
+                                    f"⚠️ [mercury 3] mid-stream error: {chunk['error']}"
                                 )
                                 break
                             choices = chunk.get("choices")
@@ -7963,7 +7967,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                             IndexError,
                         ) as parse_err:
                             logger.debug(
-                                f"⚠️ [MERCURY 2] skipped unparsable stream chunk: {parse_err}"
+                                f"⚠️ [mercury 3] skipped unparsable stream chunk: {parse_err}"
                             )
                             continue
                 except (
@@ -7971,9 +7975,9 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                     ConnectionError,
                     OSError,
                 ) as e:
-                    logger.warning(f"⚠️ [MERCURY 2] stream network error: {e}")
+                    logger.warning(f"⚠️ [mercury 3] stream network error: {e}")
                 except Exception as e:
-                    _log_unexpected("MERCURY 2 stream", e)
+                    _log_unexpected("mercury 3 stream", e)
 
                 if thinking_open_merc:
                     full_reply += "</think>"

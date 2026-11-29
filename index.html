@@ -143,7 +143,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="static/style.css?v=0.0.518" />
+    <link rel="stylesheet" href="static/style.css?v=0.0.519" />
     <!-- this is CSS linking section -->
 
     <link rel="manifest" href="/manifest.json" />
@@ -1745,12 +1745,12 @@
               </div>
               <div
                 class="model-option"
-                data-model="mercury2"
-                data-name="Mercury 2"
-                onclick="selectModel('mercury2', 'Mercury 2', event)"
+                data-model="mercury3"
+                data-name="mercury 3"
+                onclick="selectModel('mercury3', 'mercury 3', event)"
               >
                 <div class="model-option-info">
-                  <div class="model-option-name">Mercury 2</div>
+                  <div class="model-option-name">mercury 3</div>
                   <div class="model-option-desc">
                     Ultra-fast diffusion LLM · Inception Labs
                   </div>
@@ -2271,18 +2271,18 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
 
     <!-- ✅ CACHE BUSTING - VERSION PARAMETER -->
-    <script src="static/firebase-config.js?v=0.0.518"></script>
-    <script src="static/live-sync.js?v=0.0.518"></script>
-    <script src="static/logic.js?v=0.0.518"></script>
-    <script src="static/home-ui.js?v=0.0.518"></script>
-    <script src="static/feedback.js?v=0.0.518"></script>
-    <script src="static/file-upload.js?v=0.0.518"></script>
+    <script src="static/firebase-config.js?v=0.0.519"></script>
+    <script src="static/live-sync.js?v=0.0.519"></script>
+    <script src="static/logic.js?v=0.0.519"></script>
+    <script src="static/home-ui.js?v=0.0.519"></script>
+    <script src="static/feedback.js?v=0.0.519"></script>
+    <script src="static/file-upload.js?v=0.0.519"></script>
 
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker
-            .register("/service-worker.js?v=0.0.518")
+            .register("/service-worker.js?v=0.0.519")
             .catch((err) =>
               console.warn("Service worker registration failed:", err),
             );

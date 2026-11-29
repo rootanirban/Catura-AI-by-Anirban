@@ -7155,7 +7155,7 @@ const MODEL_ICONS = {
   gemma4: "google.png",
   glm: "GLM.png",
   gpt6_luna: "openai.png",
-  mercury2: "Mercury.png",
+  mercury3: "Mercury.png",
   muse_glimmer: "meta.png",
   nemotron: "nvidia.png",
   n_nano: "nvidia.png",
@@ -7629,7 +7629,7 @@ const EFFORT_CAPS = {
     default: "medium",
     levels: { off: "minimal", low: "low", medium: "medium", high: "high" },
   },
-  mercury2: {
+  mercury3: {
     default: "high",
     levels: { off: "instant", low: "low", medium: "medium", high: "high" },
   },
