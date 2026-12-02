@@ -6683,6 +6683,10 @@ async function streamWordsWithTools(
   // every re-render tick (the whole message HTML gets rebuilt each tick), so
   // an inline dropdown opened mid-stream survives until the block finishes.
   const streamArtifactId = `stream${Date.now()}${Math.random().toString(36).slice(2, 7)}`;
+  // One shared streaming ctx used by EVERY mid-stream render. Previously one
+  // render branch omitted it, so alternate ticks rendered the code card as
+  // "Wrote code" + Download section, then flipped back to "Writing code".
+  const liveStreamCtx = { streamId: streamArtifactId, streaming: true };
   let buffer = "";
   let fullReply = ""; // complete received text (source of truth)
   let displayed = ""; // what has been rendered so far
@@ -6841,10 +6845,7 @@ async function streamWordsWithTools(
       (streamDone && wordQueue.length === 0)
     ) {
       // Full markdown re-parse (kept infrequent to stay fast)
-      bm.innerHTML = formatMessage(repairTruncated(displayed), {
-        streamId: streamArtifactId,
-        streaming: true,
-      });
+      bm.innerHTML = formatMessage(repairTruncated(displayed), liveStreamCtx);
       {
         const liveCount =
           (repairTruncated(displayed).match(/```/g) || []).length >> 1;
@@ -6862,7 +6863,7 @@ async function streamWordsWithTools(
       if (cursor) {
         cursor.insertAdjacentText("beforebegin", batch.join(""));
       } else {
-        bm.innerHTML = formatMessage(repairTruncated(displayed));
+        bm.innerHTML = formatMessage(repairTruncated(displayed), liveStreamCtx);
         bm.classList.add("streaming");
       }
     }
@@ -8726,6 +8727,8 @@ async function sendViaPuterModel(
   let wrapper = null,
     botMsg = null,
     fullReply = "";
+  const puterStreamId = `stream${Date.now()}${Math.random().toString(36).slice(2, 7)}`;
+  const puterLiveCtx = { streamId: puterStreamId, streaming: true };
   for await (const part of response) {
     const chunk = part?.text || "";
     if (!chunk) continue;
@@ -8737,7 +8740,7 @@ async function sendViaPuterModel(
       chatbox.appendChild(wrapper);
     }
     fullReply += chunk;
-    botMsg.innerHTML = formatMessage(repairTruncated(fullReply));
+    botMsg.innerHTML = formatMessage(repairTruncated(fullReply), puterLiveCtx);
     chatbox.scrollTop = chatbox.scrollHeight;
   }
 
@@ -8750,7 +8753,10 @@ async function sendViaPuterModel(
     chatbox.appendChild(wrapper);
   }
 
-  renderBotContent(wrapper, botMsg, fullReply.trimEnd());
+  renderBotContent(wrapper, botMsg, fullReply.trimEnd(), {
+    streamId: puterStreamId,
+    streaming: false,
+  });
   renderToolBadgeAndSources(wrapper, botMsg, toolUsed, pendingSources);
   return fullReply.trimEnd();
 }
