@@ -1418,20 +1418,45 @@ window.connectBuiltinConnector = async function (provider) {
       showToast(`❌ ${data.error || "Could not connect"}`);
       return;
     }
-    const popup = window.open(
+    // noopener/noreferrer: the provider's pages never get a handle on this
+    // window. The result comes back over a same-origin BroadcastChannel (and, as
+    // a fallback, a postMessage that is accepted ONLY from our own origin).
+    window.open(
       data.auth_url,
       "catura_oauth",
-      "width=520,height=650",
+      "width=520,height=650,noopener,noreferrer",
     );
-    const listener = (event) => {
-      if (event.data && event.data.catura_connector_result) {
-        const r = event.data.catura_connector_result;
-        showToast(r.ok ? `✓ ${r.message}` : `❌ ${r.message}`);
-        if (r.ok) _renderConnectorsPanel();
-        window.removeEventListener("message", listener);
+    let finished = false;
+    let channel = null;
+    let timer = null;
+    const cleanup = () => {
+      window.removeEventListener("message", onMessage);
+      if (channel) {
+        try { channel.close(); } catch (_) {}
       }
+      clearTimeout(timer);
     };
-    window.addEventListener("message", listener);
+    const handleResult = (r) => {
+      if (finished || !r || typeof r.ok !== "boolean") return;
+      finished = true;
+      cleanup();
+      const msg = String(r.message || "").slice(0, 200);
+      showToast(r.ok ? `✓ ${msg}` : `❌ ${msg}`);
+      if (r.ok) _renderConnectorsPanel();
+    };
+    const onMessage = (event) => {
+      if (event.origin !== window.location.origin) return; // M-1
+      handleResult(event.data && event.data.catura_connector_result);
+    };
+    window.addEventListener("message", onMessage);
+    try {
+      channel = new BroadcastChannel("catura_connector");
+      channel.onmessage = (e) =>
+        handleResult(e.data && e.data.catura_connector_result);
+    } catch (_) {
+      /* BroadcastChannel unsupported — postMessage path still works */
+    }
+    timer = setTimeout(cleanup, 5 * 60 * 1000); // don't leak listeners
   } catch (e) {
     showToast("❌ Failed to start connection");
   }
@@ -3188,6 +3213,33 @@ window.newChat = function () {
 // ============================
 // 🚪 LOGOUT
 // ============================
+// Asks the server to drop this user's chat buffers and expire the HttpOnly
+// session cookie (JS can't clear it). Best-effort with a short timeout.
+// H-5: deleting a chat also revokes its public share link(s) — the share is a
+// stored snapshot, so without this the link would stay live after deletion.
+// Best-effort: needs an owner DELETE policy on shared_chats (see the SQL file).
+async function _revokeSharedLinks(sessionIds) {
+  try {
+    let q = supabaseClient.from("shared_chats").delete().eq("owner_id", currentUser.id);
+    if (Array.isArray(sessionIds)) q = q.in("session_id", sessionIds);
+    const { error } = await q;
+    if (error) console.warn("shared_chats revoke:", error.message);
+  } catch (_) {}
+}
+
+async function _clearServerSession() {
+  try {
+    const h = await _authHeaders();
+    if (!h) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 3000);
+    await fetch("/api/session/clear", { method: "POST", headers: h, signal: ctl.signal });
+    clearTimeout(t);
+  } catch (_) {
+    /* never block logout */
+  }
+}
+
 window.logoutUser = async function () {
   showModal({
     type: "confirm",
@@ -3198,6 +3250,7 @@ window.logoutUser = async function () {
     confirmLabel: "Log out",
     cancelLabel: "Stay",
     onConfirm: async () => {
+      await _clearServerSession();
       await supabaseClient.auth.signOut();
       window.location.href = "/auth";
     },
@@ -3625,8 +3678,8 @@ window.showSettingsTab = function (tab, clickedEl) {
                 <div class="sc-section-title">Account</div>
                 <div class="sc-profile-card">
                     <div class="sc-avatar-wrap" onclick="triggerProfilePicUpload()" title="Change profile picture">
-                        <div class="sc-avatar" id="scAvatarDisplay">${window._profilePicDataUrl ? "" : initials}</div>
-                        ${window._profilePicDataUrl ? `<img class="sc-avatar-img" src="${window._profilePicDataUrl}" alt="Profile">` : ""}
+                        <div class="sc-avatar" id="scAvatarDisplay">${window._profilePicDataUrl ? "" : escapeHtml(initials)}</div>
+                        ${window._profilePicDataUrl ? `<img class="sc-avatar-img" src="${escapeHtml(window._profilePicDataUrl)}" alt="Profile">` : ""}
                         <div class="sc-avatar-overlay">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
@@ -3635,8 +3688,8 @@ window.showSettingsTab = function (tab, clickedEl) {
                         </div>
                     </div>
                     <div>
-                        <p class="sc-profile-name">${fullName}</p>
-                        <p class="sc-profile-email">${email}</p>
+                        <p class="sc-profile-name">${escapeHtml(fullName)}</p>
+                        <p class="sc-profile-email">${escapeHtml(email)}</p>
                     </div>
                 </div>
             </div>
@@ -4123,10 +4176,10 @@ window.showSettingsTab = function (tab, clickedEl) {
             <div class="sc-section">
                 <div class="sc-section-title">Account details</div>
                 <div class="sc-profile-card">
-                    <div class="sc-avatar">${initials}</div>
+                    <div class="sc-avatar">${escapeHtml(initials)}</div>
                     <div>
-                        <p class="sc-profile-name">${fullName}</p>
-                        <p class="sc-profile-email">${email}</p>
+                        <p class="sc-profile-name">${escapeHtml(fullName)}</p>
+                        <p class="sc-profile-email">${escapeHtml(email)}</p>
                     </div>
                 </div>
             </div>
@@ -4608,6 +4661,7 @@ window.clearAllChats = async function () {
         showToast("❌ Failed to delete sessions");
         return;
       }
+      await _revokeSharedLinks(null);
       showToast("✓ All chats deleted successfully");
       const chatbox = document.getElementById("chatbox");
       const inputArea = document.getElementById("inputArea");
@@ -4754,7 +4808,7 @@ window.openArchivedChatsModal = async function () {
                 <input type="checkbox" class="archive-checkbox">
             </label>
             <div class="archive-item-info">
-                <span class="archive-item-title">${(session.title || "Untitled").replace(/</g, "&lt;")}</span>
+                <span class="archive-item-title">${escapeHtml(session.title || "Untitled")}</span>
                 <span class="archive-item-date">${date}</span>
             </div>
         `;
@@ -4823,6 +4877,7 @@ window.openArchivedChatsModal = async function () {
           showToast("❌ Failed to delete chats");
           return;
         }
+        await _revokeSharedLinks(ids);
         showToast(`✓ Deleted ${ids.length} chat${ids.length > 1 ? "s" : ""}`);
         removeRows(ids);
         if (typeof window.refreshHistoryList === "function")
@@ -4880,6 +4935,7 @@ async function deleteSingleChat(sessionId) {
         showToast("❌ Failed to delete session");
         return;
       }
+      await _revokeSharedLinks([sessionId]);
       if (currentSessionId === sessionId) {
         currentSessionId = generateSessionId();
         firstMessage = true;
@@ -5677,11 +5733,15 @@ document.addEventListener("DOMContentLoaded", async function () {
         const msgForTitle =
           message || (filesToSend.length ? filesToSend[0].name : "");
         if (msgForTitle) {
-          fetch("/generate-title", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: msgForTitle }),
-          })
+          _authHeaders({ "Content-Type": "application/json" })
+            .then((h) => {
+              if (!h) throw new Error("no session");
+              return fetch("/generate-title", {
+                method: "POST",
+                headers: h,
+                body: JSON.stringify({ message: msgForTitle }),
+              });
+            })
             .then((r) => r.json())
             .then((data) => {
               const aiTitle = data.title?.trim();
@@ -6943,7 +7003,7 @@ async function streamWordsWithTools(
             }
             const { botMsg: bm } = getOrCreateWrapper();
             if (!fullReply.trim() && bm)
-              bm.innerHTML = `<p style="color:#e06c6c">⚠️ ${data.error}</p>`;
+              bm.innerHTML = `<p style="color:#e06c6c">⚠️ ${escapeHtml(String(data.error))}</p>`;
             streamDone = true;
             return fullReply || "";
           }
@@ -9076,7 +9136,7 @@ async function _mfaStartEnroll() {
       }
     };
   } catch (e) {
-    body.innerHTML = `<p class="mfa-error" style="display:block;">${e.message || "Failed to start setup. Try again."}</p>
+    body.innerHTML = `<p class="mfa-error" style="display:block;">${escapeHtml(e.message || "Failed to start setup. Try again.")}</p>
             <button class="mfa-btn mfa-btn-primary" onclick="_mfaStartEnroll()" style="margin-top:12px;">Retry</button>`;
   }
 }
@@ -9195,8 +9255,8 @@ window.showDeleteAccountModal = function () {
             </div>
             <h2 class="del-modal-title">Delete Account</h2>
             <p class="del-modal-desc">This action is <strong>permanent and irreversible</strong>. All your conversations, settings, and account data will be deleted forever.</p>
-            <p class="del-modal-confirm-label">Type <span class="del-confirm-word">${userEmail}</span> to confirm:</p>
-            <input type="email" id="deleteConfirmInput" class="del-confirm-input" placeholder="${userEmail}" autocomplete="off" oninput="checkDeleteConfirm()">
+            <p class="del-modal-confirm-label">Type <span class="del-confirm-word">${escapeHtml(userEmail)}</span> to confirm:</p>
+            <input type="email" id="deleteConfirmInput" class="del-confirm-input" placeholder="${escapeHtml(userEmail)}" autocomplete="off" oninput="checkDeleteConfirm()">
             <div class="del-modal-actions">
                 <button class="del-cancel-btn" onclick="document.getElementById('deleteAccountModal').remove()">Cancel</button>
                 <button class="del-confirm-btn" id="deleteConfirmBtn" disabled onclick="executeDeleteAccount()">
@@ -9267,8 +9327,36 @@ window.executeDeleteAccount = async function () {
       .eq("user_id", userId);
     if (sessErr) console.warn("chat_sessions delete:", sessErr.message);
 
-    // 3. Delete the auth user via Supabase (requires RLS + auth.users delete policy, OR use Admin API)
-    const { error: authErr } = await supabaseClient.rpc("delete_user");
+    // 2b. Best-effort removal of the rest of the user's data (shared-chat
+    // snapshots, memories, settings, skills, connectors). Each table is
+    // independent: RLS or a missing table must not stop the others.
+    for (const [tbl, col] of [
+      ["shared_chats", "owner_id"],
+      ["user_memories", "user_id"],
+      ["user_settings", "user_id"],
+      ["skills", "user_id"],
+      ["connectors", "user_id"],
+    ]) {
+      try {
+        const { error } = await supabaseClient.from(tbl).delete().eq(col, userId);
+        if (error) console.warn(`${tbl} delete:`, error.message);
+      } catch (_) {}
+    }
+
+    // 3. Preferred: server-side deletion (service role — purges every table
+    // regardless of RLS, then removes the auth user). Falls back to the old RPC.
+    let authErr = null;
+    let serverDeleted = false;
+    try {
+      const h = await _authHeaders({ "Content-Type": "application/json" });
+      if (h) {
+        const r = await fetch("/delete_account", { method: "POST", headers: h });
+        serverDeleted = r.ok;
+      }
+    } catch (_) {}
+    if (!serverDeleted) {
+      ({ error: authErr } = await supabaseClient.rpc("delete_user"));
+    }
 
     if (authErr) {
       console.error("Auth delete error:", authErr.message);
@@ -9719,9 +9807,11 @@ async function requestLocationOnce() {
       // Send coarse coords to backend → get city/region/timezone back
       // Backend immediately discards raw coordinates
       try {
+        const _h = await _authHeaders({ "Content-Type": "application/json" });
+        if (!_h) throw new Error("no session");
         const res = await fetch("/api/location-metadata", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: _h,
           body: JSON.stringify({ coarse_lat, coarse_lng }),
         });
         if (res.ok) {
@@ -9756,7 +9846,9 @@ async function requestLocationOnce() {
  */
 async function fetchLocationFromIP() {
   try {
-    const res = await fetch("/api/location-metadata/ip");
+    const _h = await _authHeaders();
+    if (!_h) return;
+    const res = await fetch("/api/location-metadata/ip", { headers: _h });
     if (res.ok) {
       const meta = await res.json();
       cacheLocationMeta(meta);
@@ -10092,9 +10184,11 @@ async function flushAnalytics() {
   if (!_analyticsQueue.length) return;
   const batch = _analyticsQueue.splice(0, ANALYTICS_BATCH_SIZE);
   try {
+    const _h = await _authHeaders({ "Content-Type": "application/json" });
+    if (!_h) return; // not signed in — drop silently
     await fetch("/api/privacy/analytics", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: _h,
       body: JSON.stringify({ events: batch }),
       keepalive: true,
     });
@@ -10153,9 +10247,11 @@ async function flushTraining() {
   if (!_trainingQueue.length) return;
   const batch = _trainingQueue.splice(0, TRAINING_BATCH_SIZE);
   try {
+    const _h = await _authHeaders({ "Content-Type": "application/json" });
+    if (!_h) return; // not signed in — drop silently
     await fetch("/api/privacy/training", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: _h,
       body: JSON.stringify({ conversations: batch }),
       keepalive: true,
     });
@@ -10292,7 +10388,7 @@ function openProfileCropModal(imageSrc) {
             <div class="pcm-canvas-wrap">
                 <div class="pcm-viewport" id="pcmViewport">
                     <div class="pcm-img-stage" id="pcmImgStage">
-                        <img id="pcmImg" src="${imageSrc}" alt="Profile" draggable="false">
+                        <img id="pcmImg" src="${escapeHtml(imageSrc)}" alt="Profile" draggable="false">
                     </div>
                     <div class="pcm-circle-mask"></div>
                     <div class="pcm-crosshair pcm-ch-h"></div>

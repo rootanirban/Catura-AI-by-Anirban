@@ -143,7 +143,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="static/style.css?v=0.0.521" />
+    <link rel="stylesheet" href="static/style.css?v=0.0.522" />
     <!-- this is CSS linking section -->
 
     <link rel="manifest" href="/manifest.json" />
@@ -2263,27 +2263,27 @@
     </div>
 
     <!-- 📦 JSZip — powers the "Download all" code-file zip export -->
-    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
 
     <!-- 🟣 Puter.js — powers the Claude Sonnet model option (frontend-only, no API key) -->
     <script src="https://js.puter.com/v2/"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2" integrity="sha384-7i/4BYWz4Mn+lJfg2HWfEPfZQ7tmFKF3CTSKlXBpxWjNlLjcg+T6smpHG4gLmU1u" crossorigin="anonymous"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js" integrity="sha384-BkEIW/B4JV9w6pRfBRgZtAcYDk5goH1nUI49rLo8s5PSHgTfgxWBczRVJx+fv5kP" crossorigin="anonymous"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js" integrity="sha384-Zk1c9X8e2wzqPajPDLYenofVY330oUgjKMZr1ltMZYC08jDIRUA2xYVphTVHsc8W" crossorigin="anonymous"></script>
 
     <!-- ✅ CACHE BUSTING - VERSION PARAMETER -->
-    <script src="static/firebase-config.js?v=0.0.521"></script>
-    <script src="static/live-sync.js?v=0.0.521"></script>
-    <script src="static/logic.js?v=0.0.521"></script>
-    <script src="static/home-ui.js?v=0.0.521"></script>
-    <script src="static/feedback.js?v=0.0.521"></script>
-    <script src="static/file-upload.js?v=0.0.521"></script>
+    <script src="static/firebase-config.js?v=0.0.522"></script>
+    <script src="static/live-sync.js?v=0.0.522"></script>
+    <script src="static/logic.js?v=0.0.522"></script>
+    <script src="static/home-ui.js?v=0.0.522"></script>
+    <script src="static/feedback.js?v=0.0.522"></script>
+    <script src="static/file-upload.js?v=0.0.522"></script>
 
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker
-            .register("/service-worker.js?v=0.0.521")
+            .register("/service-worker.js?v=0.0.522")
             .catch((err) =>
               console.warn("Service worker registration failed:", err),
             );
