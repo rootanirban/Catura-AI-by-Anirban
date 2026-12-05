@@ -1,0 +1,105 @@
+/* ============================================================
+   CATURA HOTFIX STYLES v1.0
+   Load AFTER style.css:
+   <link rel="stylesheet" href="static/catura-fixes.css?v=0.0.524">
+   Fixes: BUG-022, 023, 024, 025, 027, 028, 037
+   ============================================================ */
+
+/* BUG-027 — system-ui first; Segoe UI only as a Windows fallback */
+body,
+.app,
+.message,
+.input-area textarea {
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    Inter,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+}
+
+/* BUG-024 — blockquote text was invisible in light mode (#b4b4b4 on #fafbfc) */
+[data-theme="light"] .message.bot blockquote,
+[data-theme="light"] .message.bot blockquote p,
+[data-theme="light"] .message.bot blockquote li {
+  color: var(--text-secondary, #4a4a4a);
+}
+[data-theme="light"] .message.bot blockquote {
+  border-left-color: var(--border, #e3e5e8);
+  background: rgba(0, 0, 0, 0.025);
+}
+
+/* BUG-025 — hardcoded dark hr looked like a heavy black rule in light mode */
+.message.bot hr {
+  border: 0;
+  border-top: 1px solid var(--border, #272727);
+}
+
+/* BUG-022 — .icon-rail declared width twice. Single source of truth. */
+.icon-rail {
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.icon-rail.visible,
+.icon-rail.open,
+body.rail-open .icon-rail {
+  width: 52px;
+  min-width: 52px;
+}
+
+/* BUG-028 — expanded code panel must sit above the icon rail */
+.code-artifact-panel.expanded {
+  z-index: 200;
+}
+body.code-artifact-panel-open .icon-rail {
+  z-index: 1;
+}
+
+/* BUG-037 — stop animating code blocks on theme switch (GPU thrash).
+   Code blocks are dark in both themes, so there is nothing to animate. */
+.code-block,
+.code-block *,
+pre,
+pre * {
+  transition: none !important;
+}
+
+/* BUG-023 — position:fixed on <body> broke iOS pull-to-refresh,
+   scroll restoration and keyboard dismissal. */
+@media (max-width: 768px) {
+  html,
+  body {
+    position: static !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: 100%;
+    height: 100vh; /* fallback */
+    height: 100dvh; /* correct with the on-screen keyboard */
+    overflow: hidden;
+    overscroll-behavior-y: none;
+  }
+  .app {
+    height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .input-area {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Web search chip now has real content (see catura-fixes.js) */
+.web-search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.web-search-chip-label {
+  font-size: 12px;
+  line-height: 1;
+}
