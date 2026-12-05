@@ -1432,7 +1432,9 @@ window.connectBuiltinConnector = async function (provider) {
     const cleanup = () => {
       window.removeEventListener("message", onMessage);
       if (channel) {
-        try { channel.close(); } catch (_) {}
+        try {
+          channel.close();
+        } catch (_) {}
       }
       clearTimeout(timer);
     };
@@ -3220,7 +3222,10 @@ window.newChat = function () {
 // Best-effort: needs an owner DELETE policy on shared_chats (see the SQL file).
 async function _revokeSharedLinks(sessionIds) {
   try {
-    let q = supabaseClient.from("shared_chats").delete().eq("owner_id", currentUser.id);
+    let q = supabaseClient
+      .from("shared_chats")
+      .delete()
+      .eq("owner_id", currentUser.id);
     if (Array.isArray(sessionIds)) q = q.in("session_id", sessionIds);
     const { error } = await q;
     if (error) console.warn("shared_chats revoke:", error.message);
@@ -3233,7 +3238,11 @@ async function _clearServerSession() {
     if (!h) return;
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 3000);
-    await fetch("/api/session/clear", { method: "POST", headers: h, signal: ctl.signal });
+    await fetch("/api/session/clear", {
+      method: "POST",
+      headers: h,
+      signal: ctl.signal,
+    });
     clearTimeout(t);
   } catch (_) {
     /* never block logout */
@@ -9338,7 +9347,10 @@ window.executeDeleteAccount = async function () {
       ["connectors", "user_id"],
     ]) {
       try {
-        const { error } = await supabaseClient.from(tbl).delete().eq(col, userId);
+        const { error } = await supabaseClient
+          .from(tbl)
+          .delete()
+          .eq(col, userId);
         if (error) console.warn(`${tbl} delete:`, error.message);
       } catch (_) {}
     }
@@ -9350,7 +9362,10 @@ window.executeDeleteAccount = async function () {
     try {
       const h = await _authHeaders({ "Content-Type": "application/json" });
       if (h) {
-        const r = await fetch("/delete_account", { method: "POST", headers: h });
+        const r = await fetch("/delete_account", {
+          method: "POST",
+          headers: h,
+        });
         serverDeleted = r.ok;
       }
     } catch (_) {}

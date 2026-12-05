@@ -1022,9 +1022,23 @@ def _chat_quota_check(user_id: str, model: str):
 # (a runtime check there logs a warning if they ever drift apart).
 _CHAT_MODEL_KEYS = frozenset(
     {
-        "dagr", "apep", "sambhav", "nivo", "glm", "gpt6_luna", "mercury3",
-        "muse_glimmer", "cohere_plus", "cohere", "nemotron", "n_nano", "omni",
-        "gemma", "gemma4", "gemini35flash", "gemini4hydrogen",
+        "dagr",
+        "apep",
+        "sambhav",
+        "nivo",
+        "glm",
+        "gpt6_luna",
+        "mercury3",
+        "muse_glimmer",
+        "cohere_plus",
+        "cohere",
+        "nemotron",
+        "n_nano",
+        "omni",
+        "gemma",
+        "gemma4",
+        "gemini35flash",
+        "gemini4hydrogen",
     }
 )
 _MAX_FILE_URLS_PER_REQUEST = 10
@@ -1107,12 +1121,16 @@ def _app_csp() -> str:
         "'self'",
         "https://en.wikipedia.org",
         # Firebase Realtime Database (live-sync) + Firebase/Google APIs
-        "https://*.firebaseio.com", "wss://*.firebaseio.com",
-        "https://*.firebasedatabase.app", "wss://*.firebasedatabase.app",
+        "https://*.firebaseio.com",
+        "wss://*.firebaseio.com",
+        "https://*.firebasedatabase.app",
+        "wss://*.firebasedatabase.app",
         "https://*.googleapis.com",
         # Puter.js (client-side models)
-        "https://api.puter.com", "wss://api.puter.com",
-        "https://*.puter.com", "wss://*.puter.com",
+        "https://api.puter.com",
+        "wss://api.puter.com",
+        "https://*.puter.com",
+        "wss://*.puter.com",
     ]
     if supa_host:
         connect += [f"https://{supa_host}", f"wss://{supa_host}"]
@@ -1150,9 +1168,15 @@ async def add_security_headers(request: Request, call_next):
     # same-origin-allow-popups (NOT same-origin): the connector OAuth popup and
     # Puter's sign-in popup both need to keep their window.opener link.
     if response.headers.get("content-type", "").startswith("text/html"):
-        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
+        response.headers.setdefault(
+            "Cross-Origin-Opener-Policy", "same-origin-allow-popups"
+        )
     if request.url.path.startswith("/api/") or request.url.path in (
-        "/chat", "/search", "/generate-title", "/detect_intent", "/delete_account",
+        "/chat",
+        "/search",
+        "/generate-title",
+        "/detect_intent",
+        "/delete_account",
     ):
         response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -1439,7 +1463,10 @@ async def _mcp_rpc(
         if resp.is_redirect or 300 <= resp.status_code < 400:
             # Never follow: a redirect would carry the request (and the stored
             # bearer token) to a host that was never validated.
-            return None, "MCP server tried to redirect the request, which is not allowed"
+            return (
+                None,
+                "MCP server tried to redirect the request, which is not allowed",
+            )
         if resp.status_code >= 400:
             return None, f"MCP server returned HTTP {resp.status_code}"
         # Servers may reply as plain JSON or as an SSE event containing JSON —
@@ -1576,7 +1603,11 @@ def _get_fernet():
 
 
 def _encrypt_secret(value):
-    if not value or not isinstance(value, str) or value.startswith(_CONNECTOR_ENC_PREFIX):
+    if (
+        not value
+        or not isinstance(value, str)
+        or value.startswith(_CONNECTOR_ENC_PREFIX)
+    ):
         return value
     f = _get_fernet()
     if f is None:
@@ -1867,7 +1898,9 @@ def build_skill_context(matched_skills: list) -> str:
     for s in matched_skills:
         name = _neutralize_untrusted(s.get("name") or "Unnamed", 120)
         body = _neutralize_untrusted(s.get("content") or "", 6000)
-        block += f'<skill name="{_html_escape(name, quote=True)}">\n{body}\n</skill>\n\n'
+        block += (
+            f'<skill name="{_html_escape(name, quote=True)}">\n{body}\n</skill>\n\n'
+        )
     return block
 
 
@@ -2323,7 +2356,9 @@ async def connectors_oauth_callback(
             # Never reflect provider-controlled text. RFC 6749 error codes are
             # short lowercase tokens; show that only if it looks like one.
             if re.fullmatch(r"[a-z_]{1,40}", error):
-                return _oauth_result_page(False, f"Connection was not completed ({error}).")
+                return _oauth_result_page(
+                    False, f"Connection was not completed ({error})."
+                )
             return _oauth_result_page(False, "Connection was not completed.")
 
         parts = state.split(":")  # tolerate the legacy 3-part state; user id ignored
@@ -2995,7 +3030,11 @@ def _client_ip(request: Request) -> str:
     except ValueError:
         hops = 1
     candidate = ""
-    xff = [x.strip() for x in request.headers.get("x-forwarded-for", "").split(",") if x.strip()]
+    xff = [
+        x.strip()
+        for x in request.headers.get("x-forwarded-for", "").split(",")
+        if x.strip()
+    ]
     if hops > 0 and len(xff) >= hops:
         candidate = xff[-hops]
     elif request.client:
@@ -3123,7 +3162,11 @@ async def collect_feedback(request: Request, auth: dict = Depends(require_auth))
         if not isinstance(body, dict):
             return JSONResponse({"ok": False}, status_code=200)
         score = body.get("score")  # 1 or -1
-        score = max(-1.0, min(1.0, float(score))) if isinstance(score, (int, float)) and not isinstance(score, bool) else None
+        score = (
+            max(-1.0, min(1.0, float(score)))
+            if isinstance(score, (int, float)) and not isinstance(score, bool)
+            else None
+        )
         user_msg = _sanitize(str(body.get("user_message") or ""))
         asst_resp = _sanitize(str(body.get("assistant_response") or ""))
         anon_id = str(body.get("anonymous_user_id") or "unknown")[:64]
@@ -3292,9 +3335,7 @@ async def location_metadata_from_ip(
         if not client_ip or not _is_public_ip(client_ip):
             return JSONResponse(content=default_meta)
 
-        ip_resp = await _db(
-            _http.get, f"https://ipapi.co/{client_ip}/json/", timeout=5
-        )
+        ip_resp = await _db(_http.get, f"https://ipapi.co/{client_ip}/json/", timeout=5)
         if ip_resp.status_code == 200:
             d = ip_resp.json()
             if not d.get("error"):
@@ -5718,7 +5759,9 @@ async def delete_account(request: Request):
                     .execute()
                 )
             except Exception as e:
-                logger.warning(f"[DELETE_ACCOUNT] purge of '{_tbl}' failed (non-fatal): {e}")
+                logger.warning(
+                    f"[DELETE_ACCOUNT] purge of '{_tbl}' failed (non-fatal): {e}"
+                )
         _drop_server_session(str(user_id))
 
         admin_resp = await _db(
@@ -7210,7 +7253,9 @@ def _fallback_title(message: str) -> str:
 async def generate_title(request: Request, auth: dict = Depends(require_auth)):
     try:
         body = await request.json()
-        message = str(body.get("message", "") if isinstance(body, dict) else "").strip()[:2000]
+        message = str(
+            body.get("message", "") if isinstance(body, dict) else ""
+        ).strip()[:2000]
         if not message:
             return JSONResponse({"title": "New Chat"})
 

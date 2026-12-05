@@ -9,13 +9,18 @@ integrity="sha384-..." crossorigin="anonymous". Scripts whose URL is not
 version-pinned (e.g. https://js.puter.com/v2/) are SKIPPED on purpose: an SRI
 hash on a mutable URL would break the site the day the file changes.
 """
+
 import base64, hashlib, re, sys, urllib.request
 
-PINNED = re.compile(r"@\d+\.\d+\.\d+|/\d+\.\d+\.\d+/")  # jsdelivr@x.y.z or gstatic/x.y.z/
+PINNED = re.compile(
+    r"@\d+\.\d+\.\d+|/\d+\.\d+\.\d+/"
+)  # jsdelivr@x.y.z or gstatic/x.y.z/
+
 
 def sri(url, fetch=None):
     data = (fetch or (lambda u: urllib.request.urlopen(u, timeout=30).read()))(url)
     return "sha384-" + base64.b64encode(hashlib.sha384(data).digest()).decode()
+
 
 def process(html, fetch=None):
     def repl(m):
@@ -23,10 +28,16 @@ def process(html, fetch=None):
         if "integrity=" in tag:
             return tag
         if not PINNED.search(url):
-            print("skip (not version-pinned):", url); return tag
-        h = sri(url, fetch); print("sri", h[:24], url)
-        return tag.replace(f'src="{url}"', f'src="{url}" integrity="{h}" crossorigin="anonymous"')
+            print("skip (not version-pinned):", url)
+            return tag
+        h = sri(url, fetch)
+        print("sri", h[:24], url)
+        return tag.replace(
+            f'src="{url}"', f'src="{url}" integrity="{h}" crossorigin="anonymous"'
+        )
+
     return re.sub(r'<script\s+[^>]*src="(https://[^"]+)"[^>]*>', repl, html)
+
 
 if __name__ == "__main__":
     path = sys.argv[1]
