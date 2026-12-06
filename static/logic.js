@@ -8567,7 +8567,8 @@ document.addEventListener("click", function (e) {
   const insidePanel = panel && panel.contains(e.target);
   const insidePuterPanel = puterPanel && puterPanel.contains(e.target);
   const specialPanelEl = document.getElementById("specialModelsPanel");
-  const insideSpecialPanel = specialPanelEl && specialPanelEl.contains(e.target);
+  const insideSpecialPanel =
+    specialPanelEl && specialPanelEl.contains(e.target);
   if (
     !insideWrap &&
     !insideDropdown &&

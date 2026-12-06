@@ -767,7 +767,9 @@ def _file_title_from_url(url: str, fallback: str = "document.pdf") -> str:
         return fallback
 
 
-def build_file_context_for_prompt_ex(file_urls: list, native_pdf: bool = False) -> tuple:
+def build_file_context_for_prompt_ex(
+    file_urls: list, native_pdf: bool = False
+) -> tuple:
     """
     Like build_file_context_for_prompt, but also returns PDFs that should be
     handed to the model natively (only when `native_pdf` is True).
@@ -7066,7 +7068,11 @@ def _to_anthropic_messages(messages, vision_images=None, pdf_docs=None):
         if role not in ("user", "assistant"):
             continue
         content = m.get("content", "")
-        text = content if isinstance(content, str) else ("" if content is None else str(content))
+        text = (
+            content
+            if isinstance(content, str)
+            else ("" if content is None else str(content))
+        )
         if role == "assistant":
             text = _strip_think(text)
         if not text.strip():
@@ -7079,7 +7085,9 @@ def _to_anthropic_messages(messages, vision_images=None, pdf_docs=None):
         out.pop(0)
 
     if (vision_images or pdf_docs) and out:
-        idx = next((i for i in range(len(out) - 1, -1, -1) if out[i]["role"] == "user"), None)
+        idx = next(
+            (i for i in range(len(out) - 1, -1, -1) if out[i]["role"] == "user"), None
+        )
         if idx is not None:
             blocks, skipped = [], 0
             for doc in pdf_docs or []:
@@ -7100,7 +7108,9 @@ def _to_anthropic_messages(messages, vision_images=None, pdf_docs=None):
                     blocks.append(b)
                 else:
                     skipped += 1
-            text = out[idx]["content"] or "Please analyse the attached file(s) in detail."
+            text = (
+                out[idx]["content"] or "Please analyse the attached file(s) in detail."
+            )
             if skipped:
                 text += (
                     f"\n\n[Note: {skipped} attached image(s) were in a format that "
@@ -7178,7 +7188,9 @@ def call_fable_stream(
             status = resp.status_code
             try:
                 err_body = resp.json()
-                err_msg = (err_body.get("error") or {}).get("message") or f"HTTP {status}"
+                err_msg = (err_body.get("error") or {}).get(
+                    "message"
+                ) or f"HTTP {status}"
                 if not isinstance(err_msg, str):
                     err_msg = f"HTTP {status}"
             except (ValueError, KeyError, AttributeError):
@@ -7190,37 +7202,57 @@ def call_fable_stream(
             if status in _FABLE_TRANSIENT_STATUS and transient_retries < 2:
                 transient_retries += 1
                 try:
-                    wait = min(8.0, float(retry_after)) if retry_after else 1.5 * transient_retries
+                    wait = (
+                        min(8.0, float(retry_after))
+                        if retry_after
+                        else 1.5 * transient_retries
+                    )
                 except ValueError:
                     wait = 1.5 * transient_retries
-                logger.warning(f"⚠️ [call_fable_stream] HTTP {status} — retry in {wait:.1f}s")
+                logger.warning(
+                    f"⚠️ [call_fable_stream] HTTP {status} — retry in {wait:.1f}s"
+                )
                 time.sleep(wait)
                 continue
             if status in (401, 403):
                 return None, "authentication failed — check BANSOS_API_KEY"
             if status == 400:
                 if use_pdfs and any(k in low for k in ("pdf", "document")):
-                    logger.warning(f"⚠️ [call_fable_stream] PDF rejected ({err_msg}) — retrying without it")
+                    logger.warning(
+                        f"⚠️ [call_fable_stream] PDF rejected ({err_msg}) — retrying without it"
+                    )
                     use_pdfs = False
                     msgs = [dict(m) for m in messages]
                     for i in range(len(msgs) - 1, -1, -1):
                         if msgs[i].get("role") == "user":
-                            msgs[i]["content"] = str(msgs[i].get("content", "")) + _FABLE_IMAGE_FALLBACK_NOTE
+                            msgs[i]["content"] = (
+                                str(msgs[i].get("content", ""))
+                                + _FABLE_IMAGE_FALLBACK_NOTE
+                            )
                             break
                     continue
-                if use_images and any(k in low for k in ("image", "media_type", "base64")):
-                    logger.warning(f"⚠️ [call_fable_stream] image rejected ({err_msg}) — retrying text-only")
+                if use_images and any(
+                    k in low for k in ("image", "media_type", "base64")
+                ):
+                    logger.warning(
+                        f"⚠️ [call_fable_stream] image rejected ({err_msg}) — retrying text-only"
+                    )
                     use_images = False
                     msgs = [dict(m) for m in messages]
                     for i in range(len(msgs) - 1, -1, -1):
                         if msgs[i].get("role") == "user":
-                            msgs[i]["content"] = str(msgs[i].get("content", "")) + _FABLE_IMAGE_FALLBACK_NOTE
+                            msgs[i]["content"] = (
+                                str(msgs[i].get("content", ""))
+                                + _FABLE_IMAGE_FALLBACK_NOTE
+                            )
                             break
                     continue
                 if "display" in payload["thinking"] and "display" in low:
                     payload["thinking"].pop("display", None)
                     continue
-                if "output_config" in payload and ("effort" in low or "output_config" in low):
+                if "output_config" in payload and (
+                    "effort" in low or "output_config" in low
+                ):
                     payload.pop("output_config", None)
                     continue
                 if "thinking" in payload and "thinking" in low:
@@ -7251,7 +7283,9 @@ def iter_fable_stream(resp):
         for raw in resp.iter_lines():
             if not raw:
                 continue
-            line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+            line = (
+                raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+            )
             if not line.startswith("data:"):
                 continue
             body = line[5:].strip()
@@ -9175,7 +9209,9 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 if stop_reason == "refusal":
                     # Anthropic's safety classifiers ended the turn.
                     cat = (stop_info.get("details") or {}).get("category")
-                    cat_txt = f" (category: {cat})" if isinstance(cat, str) and cat else ""
+                    cat_txt = (
+                        f" (category: {cat})" if isinstance(cat, str) and cat else ""
+                    )
                     msg = (
                         f"Fable 5.2 declined to answer this request{cat_txt}. "
                         "Try rephrasing it, or switch to another model."
