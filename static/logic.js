@@ -7314,7 +7314,7 @@ window.toggleModelSelector = function (e) {
         "gpt6_luna",
       ];
       const puterModelsList = ["claude_puter", "gpt5_puter", "gemini_puter"];
-      const specialModelsList = ["fable52"];
+      const specialModelsList = ["fable52", "qwen4max"];
       if (moreModels.includes(selectedModel)) {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -7389,7 +7389,7 @@ window.toggleModelSelector = function (e) {
         "gpt6_luna",
       ];
       const puterModelsList = ["claude_puter", "gpt5_puter", "gemini_puter"];
-      const specialModelsList = ["fable52"];
+      const specialModelsList = ["fable52", "qwen4max"];
       if (moreModels.includes(selectedModel)) {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
