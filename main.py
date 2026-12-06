@@ -7688,7 +7688,7 @@ def iter_fable_stream(resp):
 #   • effort adjustable   -> off | low | medium | high | max (EFFORT_CAPS below)
 #
 # Any of those fields that this gateway doesn't understand is detected from the
-# 400/422 error body, remembered in _QWEN4MAX_UNSUPPORTED, and dropped from all
+# failure by a one-time probe, remembered in _QWEN4MAX_BAD_GROUPS, and dropped from all
 # later requests — so an unsupported field degrades instead of breaking chat.
 QWEN4MAX_MODEL_ID = os.getenv("QWEN4MAX_MODEL_ID", "qwen4-max").strip() or "qwen4-max"
 
@@ -7697,22 +7697,36 @@ def _qwen4max_key() -> str:
     return os.getenv("BANSOS_API_KEY", "").strip()
 
 
+# Qwen4-Max limits (Alibaba Model Studio docs): 1,000,000-token context window;
+# max output 131,072 tokens with thinking OFF; with thinking ON the reasoning
+# and the answer SHARE one budget of 262,144 tokens. max_tokens is that
+# combined cap, so the default is the full 262,144. If the gateway enforces a
+# smaller limit, the one-time probe below lowers it automatically.
+QWEN4MAX_MAX_OUTPUT_THINKING = 262144
+QWEN4MAX_MAX_OUTPUT_PLAIN = 131072
 try:
     QWEN4MAX_MAX_TOKENS = max(
-        4096, min(128000, int(os.getenv("QWEN4MAX_MAX_TOKENS", "32768")))
+        4096,
+        min(
+            QWEN4MAX_MAX_OUTPUT_THINKING,
+            int(os.getenv("QWEN4MAX_MAX_TOKENS", str(QWEN4MAX_MAX_OUTPUT_THINKING))),
+        ),
     )
 except ValueError:
-    QWEN4MAX_MAX_TOKENS = 32768
+    QWEN4MAX_MAX_TOKENS = QWEN4MAX_MAX_OUTPUT_THINKING
 
-try:
-    QWEN4MAX_TEMPERATURE = float(os.getenv("QWEN4MAX_TEMPERATURE", "0.7"))
-except ValueError:
-    QWEN4MAX_TEMPERATURE = 0.7
 
-try:
-    QWEN4MAX_TOP_P = float(os.getenv("QWEN4MAX_TOP_P", "0.95"))
-except ValueError:
-    QWEN4MAX_TOP_P = 0.95
+def _qwen4max_opt_float(name):
+    try:
+        return float(os.getenv(name, "").strip())
+    except ValueError:
+        return None
+
+
+# Unset -> Alibaba's recommended defaults per mode (thinking: 1.0 / 0.95,
+# non-thinking: 0.7 / 0.8). Set the env vars to force a value.
+QWEN4MAX_TEMPERATURE = _qwen4max_opt_float("QWEN4MAX_TEMPERATURE")
+QWEN4MAX_TOP_P = _qwen4max_opt_float("QWEN4MAX_TOP_P")
 
 # Native OpenAI tool-calling loop on/off, and how many tool rounds per answer.
 QWEN4MAX_NATIVE_TOOLS = os.getenv("QWEN4MAX_NATIVE_TOOLS", "1").strip().lower() not in (
@@ -7755,37 +7769,48 @@ except ValueError:
     QWEN4MAX_EXTRA_BODY = {}
 
 # Generic UI level -> what actually goes on the wire.
-# thinking_budget is in tokens; "max" asks for the model's deepest tier.
+# Alibaba: do NOT set reasoning_effort and thinking_budget together. So:
+#   low / medium / high -> reasoning_effort only (budget is only the fallback
+#                          when the gateway rejects reasoning_effort)
+#   max                 -> thinking_budget only, the model's full default 131,072
+#   off                 -> thinking disabled, nothing else
 QWEN4MAX_EFFORT_NATIVE = {
-    "off": {"reasoning_effort": "none", "enable_thinking": False, "budget": 0},
+    "off": {"reasoning_effort": None, "enable_thinking": False, "budget": 0},
     "low": {"reasoning_effort": "low", "enable_thinking": True, "budget": 2048},
     "medium": {"reasoning_effort": "medium", "enable_thinking": True, "budget": 8192},
-    "high": {"reasoning_effort": "high", "enable_thinking": True, "budget": 16384},
-    "max": {"reasoning_effort": "high", "enable_thinking": True, "budget": 38912},
+    "high": {"reasoning_effort": "high", "enable_thinking": True, "budget": 32768},
+    "max": {"reasoning_effort": None, "enable_thinking": True, "budget": 131072},
 }
 QWEN4MAX_DEFAULT_EFFORT = os.getenv("QWEN4MAX_DEFAULT_EFFORT", "medium").strip().lower()
 if QWEN4MAX_DEFAULT_EFFORT not in QWEN4MAX_EFFORT_NATIVE:
     QWEN4MAX_DEFAULT_EFFORT = "medium"
 
 _QWEN4MAX_TRANSIENT_STATUS = (429, 500, 502, 503, 504, 529)
-# Fields this gateway has rejected at least once (learned at runtime, process-wide).
-_QWEN4MAX_UNSUPPORTED = set()
-# A 4xx only teaches us "this field is unsupported" if it also says so.
-_QWEN4MAX_REJECT_HINTS = (
-    "unsupported", "not supported", "unknown", "unrecognized", "unexpected",
-    "extra inputs", "extra_forbidden", "additional properties", "not permitted",
-    "not allowed", "invalid parameter", "invalid_parameter",
-)
-# Every optional field we might have to drop, longest/most specific first.
-_QWEN4MAX_OPTIONAL_FIELDS = (
-    "chat_template_kwargs",
-    "reasoning_effort",
-    "thinking_budget",
-    "tool_choice",
-    "tools",
-    "top_p",
-    "temperature",
-)
+
+# ── Self-healing request profile ─────────────────────────────────────────
+# A plain request ({model, messages, max_tokens}) works on this gateway, but
+# the extra "full power" fields do not always pass through to the upstream
+# model — in that case the gateway answers 5xx ("service temporarily
+# unavailable"), NOT a helpful 400. So when a request fails we probe the
+# gateway ONCE with tiny non-streaming calls, work out which optional field
+# groups it cannot take, remember that for the whole process, and retry.
+#   think    = chat_template_kwargs (enable_thinking)
+#   effort   = reasoning_effort
+#   budget   = thinking_budget
+#   tools    = tools + tool_choice
+#   sampling = temperature + top_p
+# Pre-disable groups without waiting for the probe, e.g.
+#   QWEN4MAX_DISABLE=think,tools
+_QWEN4MAX_GROUPS = ("think", "effort", "budget", "tools", "sampling")
+_QWEN4MAX_BAD_GROUPS = {
+    g.strip()
+    for g in os.getenv("QWEN4MAX_DISABLE", "").lower().split(",")
+    if g.strip() in _QWEN4MAX_GROUPS
+}
+_QWEN4MAX_TOKEN_CAP = [QWEN4MAX_MAX_TOKENS]  # max_tokens known to be accepted
+_QWEN4MAX_PROBE = {"done": False, "last": 0.0}
+_QWEN4MAX_PROBE_LOCK = _g_threading.Lock()
+
 # ── Native tool schemas: the same tools every other model here already uses ──
 # run_tool()/tool_*() are reused verbatim, so behaviour, caching, API keys and
 # source badges stay identical to the rest of the app.
@@ -7998,19 +8023,134 @@ def _qwen4max_sanitize_history(history):
     return clean
 
 
+def _qwen4max_payload(messages, native, tools, stream=True):
+    """Build the request body from the capability groups this gateway accepts."""
+    bad = _QWEN4MAX_BAD_GROUPS
+    thinking_on = bool(native["enable_thinking"])
+    cap = _QWEN4MAX_TOKEN_CAP[0]
+    if not thinking_on:
+        cap = min(cap, QWEN4MAX_MAX_OUTPUT_PLAIN)  # 131,072 without thinking
+    payload = {
+        "model": QWEN4MAX_MODEL_ID,
+        "messages": messages,
+        "stream": stream,
+        "max_tokens": cap,
+    }
+    if "sampling" not in bad:
+        temp = QWEN4MAX_TEMPERATURE
+        top_p = QWEN4MAX_TOP_P
+        payload["temperature"] = temp if temp is not None else (1.0 if thinking_on else 0.7)
+        payload["top_p"] = top_p if top_p is not None else (0.95 if thinking_on else 0.8)
+    if "think" not in bad:
+        payload["chat_template_kwargs"] = {"enable_thinking": thinking_on}
+    if thinking_on:
+        # Never both reasoning_effort and thinking_budget (Alibaba: unsupported combo).
+        effort_val = native["reasoning_effort"]
+        if effort_val and "effort" not in bad:
+            payload["reasoning_effort"] = effort_val
+        elif native["budget"] and "budget" not in bad:
+            # Leave at least half of the combined cap for the visible answer.
+            payload["thinking_budget"] = min(native["budget"], max(1024, cap // 2))
+    if tools and "tools" not in bad:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+    if QWEN4MAX_EXTRA_BODY:
+        payload.update(QWEN4MAX_EXTRA_BODY)
+    return payload
+
+
+def _qwen4max_probe(key):
+    """
+    One-time capability probe (tiny, non-streaming). Returns True when it
+    learned something new (so the caller should rebuild + retry), False when
+    there is nothing to learn (already probed, throttled, or the gateway is
+    down even for a bare request — in which case nothing is remembered).
+    """
+    with _QWEN4MAX_PROBE_LOCK:
+        now = time.time()
+        if _QWEN4MAX_PROBE["done"] or now - _QWEN4MAX_PROBE["last"] < 30:
+            return False
+        _QWEN4MAX_PROBE["last"] = now
+
+        url = f"{BANSOS_BASE_URL}/chat/completions"
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+
+        def ping(extra, max_tokens=2048):
+            body = {
+                "model": QWEN4MAX_MODEL_ID,
+                "messages": [{"role": "user", "content": "Reply with the single word OK."}],
+                "max_tokens": max_tokens,
+                "stream": False,
+            }
+            body.update(extra)
+            try:
+                r = _http.post(url, headers=headers, json=body, timeout=(10, 40))
+                ok = r.status_code == 200
+                if not ok:
+                    logger.warning(
+                        f"⚠️ [qwen4-max probe] {sorted(extra) or 'bare'} -> HTTP {r.status_code}: {r.text[:200]}"
+                    )
+                r.close()
+                return ok
+            except Exception as e:
+                logger.warning(f"⚠️ [qwen4-max probe] {sorted(extra) or 'bare'} failed: {e}")
+                return False
+
+        # Bare request must work, otherwise it is an outage / key problem —
+        # learn nothing so a temporary blip never disables features.
+        if not ping({}):
+            time.sleep(1.5)
+            if not ping({}):
+                return False
+
+        tests = {
+            "sampling": {"temperature": 0.7, "top_p": 0.8},
+            "think": {"chat_template_kwargs": {"enable_thinking": False}},
+            "effort": {"reasoning_effort": "medium"},
+            "budget": {"thinking_budget": 1024},
+            "tools": {"tools": [QWEN4MAX_TOOL_SPECS[0]], "tool_choice": "auto"},
+        }
+        changed = False
+        for group, extra in tests.items():
+            if group in _QWEN4MAX_BAD_GROUPS:
+                continue
+            if not ping(extra) and not ping(extra):  # confirm once before learning
+                _QWEN4MAX_BAD_GROUPS.add(group)
+                changed = True
+                logger.warning(
+                    f"⚠️ [qwen4-max] gateway cannot take '{group}' fields — disabled for this process"
+                )
+
+        # Largest max_tokens the gateway accepts.
+        cap_ok = 4096
+        top = _QWEN4MAX_TOKEN_CAP[0]
+        ladder = [top] + [c for c in (131072, 65536, 32768, 16384, 8192, 4096) if c < top]
+        for cap in dict.fromkeys(ladder):
+            if ping({}, cap):
+                cap_ok = cap
+                break
+        if cap_ok != _QWEN4MAX_TOKEN_CAP[0]:
+            logger.warning(f"⚠️ [qwen4-max] max_tokens lowered to {cap_ok}")
+            _QWEN4MAX_TOKEN_CAP[0] = cap_ok
+            changed = True
+
+        _QWEN4MAX_PROBE["done"] = True
+        logger.info(
+            f"✅ [qwen4-max] probe done — disabled groups: {sorted(_QWEN4MAX_BAD_GROUPS) or 'none'}, "
+            f"max_tokens={_QWEN4MAX_TOKEN_CAP[0]}"
+        )
+        return changed
+
+
 def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
     """
     Streaming call to qwen4-max through the bansos.gratis OpenAI-compatible
     endpoint. Returns (response, None) on success or (None, error_message).
 
-    * Reasoning: reasoning_effort + chat_template_kwargs.enable_thinking +
-      thinking_budget; it streams back in `delta.reasoning_content`
-      (or `delta.reasoning`).
-    * Tools go in the standard OpenAI `tools` array; the caller runs the loop.
-    * A 4xx that NAMES an optional field and says it is unsupported makes us
-      drop that field for the whole process. Any other 4xx fallback (generic
-      error, too-long prompt, ...) only drops fields for THIS call, so one bad
-      request can never silently switch thinking/tools off for everyone.
+    Requests the full feature set (reasoning, native tools, sampling, big
+    max_tokens). If the gateway fails the request — 5xx included — it runs a
+    one-time probe to find which of those fields the gateway cannot take,
+    drops them for the rest of the process and retries immediately.
     """
     key = (api_key or _qwen4max_key()).strip()
     if not key:
@@ -8026,39 +8166,13 @@ def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
         "Accept": "text/event-stream",
     }
 
-    local_drop = set()  # this call only
     attempts = 0
     transient_retries = 0
+    err_msg = "Model unavailable"
     while attempts < 6:
         attempts += 1
-        drop = _QWEN4MAX_UNSUPPORTED | local_drop
-
-        payload = {
-            "model": QWEN4MAX_MODEL_ID,
-            "messages": messages,
-            "stream": True,
-            "max_tokens": QWEN4MAX_MAX_TOKENS,
-        }
-        if "temperature" not in drop:
-            payload["temperature"] = QWEN4MAX_TEMPERATURE
-        if "top_p" not in drop:
-            payload["top_p"] = QWEN4MAX_TOP_P
-        if "reasoning_effort" not in drop:
-            payload["reasoning_effort"] = native["reasoning_effort"]
-        if "chat_template_kwargs" not in drop:
-            payload["chat_template_kwargs"] = {
-                "enable_thinking": bool(native["enable_thinking"])
-            }
-        if "thinking_budget" not in drop and native["budget"]:
-            payload["thinking_budget"] = min(
-                native["budget"], max(1024, QWEN4MAX_MAX_TOKENS - 2048)
-            )
-        if tools and "tools" not in drop:
-            payload["tools"] = tools
-            if "tool_choice" not in drop:
-                payload["tool_choice"] = "auto"
-        if QWEN4MAX_EXTRA_BODY:
-            payload.update(QWEN4MAX_EXTRA_BODY)
+        snapshot = (frozenset(_QWEN4MAX_BAD_GROUPS), _QWEN4MAX_TOKEN_CAP[0])
+        payload = _qwen4max_payload(messages, native, tools)
 
         try:
             resp = _http.post(
@@ -8082,7 +8196,7 @@ def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
 
         status = resp.status_code
         try:
-            body_text = resp.text[:2000]
+            body_text = resp.text[:500]
         except Exception:
             body_text = ""
         err_msg = _fable_error_message(resp, status)
@@ -8090,44 +8204,29 @@ def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
             resp.close()
         except Exception:
             pass
+        logger.warning(
+            f"⚠️ [qwen4-max] HTTP {status} with fields {sorted(payload)}: {body_text}"
+        )
 
         if status in (401, 403):
             return None, f"authentication failed — check BANSOS_API_KEY ({err_msg})"
 
-        if status in (400, 422):
-            lowered = f"{err_msg} {body_text}".lower()
-            named = next(
-                (f for f in _QWEN4MAX_OPTIONAL_FIELDS if f in lowered and f not in drop),
-                None,
-            )
-            if named:
-                if any(h in lowered for h in _QWEN4MAX_REJECT_HINTS):
-                    _QWEN4MAX_UNSUPPORTED.add(named)  # learned for good
-                    logger.warning(
-                        f"⚠️ [qwen4-max] gateway rejected '{named}' — dropping it from future requests"
-                    )
-                else:
-                    local_drop.add(named)  # just this call
+        # Not a rate limit -> maybe one of our optional fields. Probe once,
+        # then retry straight away with whatever the gateway can take.
+        if status != 429:
+            learned = _qwen4max_probe(key)
+            current = (frozenset(_QWEN4MAX_BAD_GROUPS), _QWEN4MAX_TOKEN_CAP[0])
+            if learned or current != snapshot:
                 continue
-            # Generic 4xx: shed reasoning extras, then native tools — this call only.
-            if "chat_template_kwargs" not in drop:
-                local_drop.update({"chat_template_kwargs", "thinking_budget"})
-                logger.warning("⚠️ [qwen4-max] generic 4xx — retrying without thinking extras")
-                continue
-            if tools and "tools" not in drop:
-                local_drop.update({"tools", "tool_choice"})
-                logger.warning("⚠️ [qwen4-max] generic 4xx — retrying without native tools")
-                continue
-            return None, err_msg
 
         if status in _QWEN4MAX_TRANSIENT_STATUS and transient_retries < 2:
             transient_retries += 1
             time.sleep(1.5 * transient_retries)
             continue
 
-        return None, err_msg
+        return None, f"{err_msg} (HTTP {status})"
 
-    return None, "Model unavailable after retries"
+    return None, f"{err_msg} (after retries)"
 
 
 def _qwen4max_iter_chunks(resp):
