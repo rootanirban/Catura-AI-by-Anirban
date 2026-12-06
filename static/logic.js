@@ -7221,6 +7221,7 @@ const MODEL_ICONS = {
   apep: "catura.png",
   cohere: "Cohere.png",
   cohere_plus: "Cohere.png",
+  fable52: "claude.png",
   gemma: "google.png",
   gemma4: "google.png",
   glm: "GLM.png",
@@ -7312,6 +7313,7 @@ window.toggleModelSelector = function (e) {
         "gpt6_luna",
       ];
       const puterModelsList = ["claude_puter", "gpt5_puter", "gemini_puter"];
+      const specialModelsList = ["fable52"];
       if (moreModels.includes(selectedModel)) {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -7324,6 +7326,15 @@ window.toggleModelSelector = function (e) {
             toggleMoreModels(null);
             requestAnimationFrame(() => {
               window.openPuterModels();
+            });
+          });
+        });
+      } else if (specialModelsList.includes(selectedModel)) {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            toggleMoreModels(null);
+            requestAnimationFrame(() => {
+              window.openSpecialModels();
             });
           });
         });
@@ -7377,6 +7388,7 @@ window.toggleModelSelector = function (e) {
         "gpt6_luna",
       ];
       const puterModelsList = ["claude_puter", "gpt5_puter", "gemini_puter"];
+      const specialModelsList = ["fable52"];
       if (moreModels.includes(selectedModel)) {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -7389,6 +7401,15 @@ window.toggleModelSelector = function (e) {
             window.openMoreModels();
             requestAnimationFrame(() => {
               window.openPuterModels();
+            });
+          });
+        });
+      } else if (specialModelsList.includes(selectedModel)) {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            window.openMoreModels();
+            requestAnimationFrame(() => {
+              window.openSpecialModels();
             });
           });
         });
@@ -7471,7 +7492,7 @@ function renderRecentModels() {
 // ── MODEL SEARCH ───────────────────────────────────────────────────
 function getAllModelOptionsData() {
   const nodes = document.querySelectorAll(
-    "#modelDropdownDefault .model-option, #moreModelsPanel .model-option, #puterModelsPanel .model-option",
+    "#modelDropdownDefault .model-option, #moreModelsPanel .model-option, #puterModelsPanel .model-option, #specialModelsPanel .model-option",
   );
   const seen = new Set();
   const data = [];
@@ -7506,16 +7527,20 @@ window.handleModelSearch = function (e) {
     // Also close any open floating sub-panels since we're back to default view
     const morePanel = document.getElementById("moreModelsPanel");
     const puterPanel = document.getElementById("puterModelsPanel");
+    const specialPanel = document.getElementById("specialModelsPanel");
     if (morePanel) morePanel.classList.remove("open");
     if (puterPanel) puterPanel.classList.remove("open");
+    if (specialPanel) specialPanel.classList.remove("open");
     return;
   }
 
   if (defaultEl) defaultEl.style.display = "none";
   const morePanel = document.getElementById("moreModelsPanel");
   const puterPanel = document.getElementById("puterModelsPanel");
+  const specialPanel = document.getElementById("specialModelsPanel");
   if (morePanel) morePanel.classList.remove("open");
   if (puterPanel) puterPanel.classList.remove("open");
+  if (specialPanel) specialPanel.classList.remove("open");
 
   const matches = getAllModelOptionsData().filter(
     (m) =>
@@ -7605,6 +7630,10 @@ function closeAllModelMenus() {
   const puterRow = document.getElementById("puterModelsRow");
   if (puterPanel) puterPanel.classList.remove("open");
   if (puterRow) puterRow.classList.remove("open");
+  const specialPanel = document.getElementById("specialModelsPanel");
+  const specialRow = document.getElementById("specialModelsRow");
+  if (specialPanel) specialPanel.classList.remove("open");
+  if (specialRow) specialRow.classList.remove("open");
 }
 
 // ── EFFORT LEVEL row: desktop uses CSS hover + a small close-delay so the
@@ -7718,6 +7747,13 @@ const EFFORT_CAPS = {
   muse_glimmer: {
     default: "high",
     levels: { off: false, high: true },
+  },
+  // Claude Fable 5.2: adaptive thinking is always on (cannot be disabled), so no
+  // "off" stop. Depth = output_config.effort; "max" is the top stop (the server
+  // can send "xhigh" instead via FABLE_MAX_EFFORT). Keep in sync with main.py.
+  fable52: {
+    default: "high",
+    levels: { low: "low", medium: "medium", high: "high", max: "max" },
   },
   // Cohere Command A+: thinking {type, token_budget}. Values are the budget hint
   // shown next to the label (keep keys in sync with EFFORT_CAPS in main.py).
@@ -8076,6 +8112,7 @@ window.closeMoreModels = function () {
   if (panel) panel.classList.remove("open");
   if (row) row.classList.remove("open");
   if (window.closePuterModels) window.closePuterModels();
+  if (window.closeSpecialModels) window.closeSpecialModels();
 };
 
 // Mobile still uses click/tap to open the "More models" sub-panel.
@@ -8108,6 +8145,9 @@ window.openPuterModels = function () {
 
   const isOpen = panel.classList.contains("open");
   if (isOpen) return;
+
+  // Only one nested flyout (Puter / Special) is open at a time.
+  if (window.closeSpecialModels) window.closeSpecialModels();
 
   const isMobile = window.innerWidth <= 768;
 
@@ -8210,6 +8250,7 @@ window.goBackToMoreModels = function (e) {
     e.preventDefault();
   }
   window.closePuterModels();
+  if (window.closeSpecialModels) window.closeSpecialModels();
 
   const moreModelsPanel = document.getElementById("moreModelsPanel");
   const moreModelsRow = document.getElementById("moreModelsRow");
@@ -8220,6 +8261,125 @@ window.goBackToMoreModels = function (e) {
   }
   if (moreModelsRow) moreModelsRow.classList.add("open");
 };
+
+// ============================================================
+// ⭐ SPECIAL MODELS — nested sub-panel inside "More models" (sits under the
+// Puter row). Same behaviour as Puter: click-to-open on desktop (beside the
+// "More models" panel) and its own bottom-sheet level on mobile with a back
+// button to "More models". Only one nested flyout is open at a time.
+// ============================================================
+window.openSpecialModels = function () {
+  const panel = document.getElementById("specialModelsPanel");
+  const row = document.getElementById("specialModelsRow");
+  if (!panel || !row) return;
+
+  if (panel.classList.contains("open")) return;
+
+  // Only one nested flyout (Puter / Special) is open at a time.
+  if (window.closePuterModels) window.closePuterModels();
+
+  const isMobile = window.innerWidth <= 768;
+
+  if (!isMobile) {
+    const anchorEl = document.getElementById("moreModelsPanel");
+    if (!anchorEl) return;
+
+    const panelW = 230;
+    const gap = 8;
+    const margin = 8;
+    const anchorRect = anchorEl.getBoundingClientRect();
+
+    const prevPos = panel.style.position;
+    const prevVis = panel.style.visibility;
+    const prevDisplay = panel.style.display;
+
+    panel.style.position = "fixed";
+    panel.style.visibility = "hidden";
+    panel.style.display = "block";
+    panel.style.maxHeight = "";
+    panel.style.overflowY = "";
+    panel.style.top = "-9999px";
+    panel.style.left = "-9999px";
+
+    void panel.offsetHeight;
+    const rawH = panel.scrollHeight || panel.offsetHeight || 140;
+
+    panel.style.position = prevPos || "";
+    panel.style.visibility = prevVis || "";
+    panel.style.display = prevDisplay || "";
+
+    const PANEL_MAX_H = 300;
+    const panelH = Math.min(rawH, PANEL_MAX_H);
+
+    // Horizontal: prefer right of the "More models" panel, fall back to left
+    let left = anchorRect.right + gap;
+    if (left + panelW > window.innerWidth - margin) {
+      left = anchorRect.left - panelW - gap;
+    }
+    if (left < margin) left = margin;
+
+    // Vertical: anchor to the bottom of the "More models" panel (grows upward)
+    const anchoredTop = anchorRect.bottom - panelH;
+    const clampedTop = Math.max(margin, anchoredTop);
+
+    let finalH;
+    if (anchoredTop < margin) {
+      const availableH = anchorRect.bottom - margin;
+      finalH = Math.max(Math.min(availableH, PANEL_MAX_H), 80);
+    } else {
+      finalH = panelH;
+    }
+    panel.style.maxHeight = finalH + "px";
+    panel.style.overflowY = "auto";
+
+    panel.style.left = left + "px";
+    panel.style.top = clampedTop + "px";
+  } else {
+    // Mobile: close "More models" bottom-sheet, open this one instead
+    panel.style.left = "";
+    panel.style.top = "";
+    const moreModelsPanel = document.getElementById("moreModelsPanel");
+    const moreModelsRow = document.getElementById("moreModelsRow");
+    if (moreModelsPanel) moreModelsPanel.classList.remove("open");
+    if (moreModelsRow) moreModelsRow.classList.remove("open");
+  }
+
+  panel.classList.add("open");
+  row.classList.add("open");
+};
+
+window.closeSpecialModels = function () {
+  const panel = document.getElementById("specialModelsPanel");
+  const row = document.getElementById("specialModelsRow");
+  if (panel) panel.classList.remove("open");
+  if (row) row.classList.remove("open");
+};
+
+// Click-to-open on BOTH desktop and mobile (no hover behaviour for this row).
+window.toggleSpecialModels = function (e) {
+  if (e) {
+    e.stopPropagation();
+    e.preventDefault();
+  }
+  const panel = document.getElementById("specialModelsPanel");
+  if (panel && panel.classList.contains("open")) {
+    window.closeSpecialModels();
+  } else {
+    window.openSpecialModels();
+  }
+};
+
+// Close the Special models panel when clicking anywhere outside it (desktop),
+// but not when clicking the row that opens it (handled by toggleSpecialModels).
+document.addEventListener("click", function (e) {
+  const isDesktop = window.innerWidth > 768;
+  if (!isDesktop) return;
+  const panel = document.getElementById("specialModelsPanel");
+  const row = document.getElementById("specialModelsRow");
+  if (!panel || !panel.classList.contains("open")) return;
+  if (panel.contains(e.target) || (row && row.contains(e.target))) return;
+  window.closeSpecialModels();
+});
 
 // Close the Puter models panel when clicking anywhere outside it (desktop),
 // but not when clicking the row that opens it (handled by togglePuterModels).
@@ -8301,6 +8461,17 @@ document.addEventListener("click", function (e) {
     });
   }
 
+  // Same for the Special models flyout (also lives outside moreModelsPanel).
+  const specialPanel = document.getElementById("specialModelsPanel");
+  if (specialPanel) {
+    specialPanel.addEventListener("mouseenter", () => {
+      if (isDesktop()) open();
+    });
+    specialPanel.addEventListener("mouseleave", () => {
+      if (isDesktop()) scheduleClose();
+    });
+  }
+
   // Instantly close if the pointer hovers any other item in the main
   // dropdown (model options, effort level row, etc.) — Claude-style
   // "only one flyout open at a time".
@@ -8319,6 +8490,8 @@ document.addEventListener("click", function (e) {
     if (panel.contains(e.target)) return; // allow selecting a model inside the panel
     const puterPanel = document.getElementById("puterModelsPanel");
     if (puterPanel && puterPanel.contains(e.target)) return; // allow interacting with nested puter panel
+    const specialPanelEl = document.getElementById("specialModelsPanel");
+    if (specialPanelEl && specialPanelEl.contains(e.target)) return; // nested special panel
     closeInstant();
   });
 })();
@@ -8393,7 +8566,15 @@ document.addEventListener("click", function (e) {
   const insideDropdown = dropdown && dropdown.contains(e.target);
   const insidePanel = panel && panel.contains(e.target);
   const insidePuterPanel = puterPanel && puterPanel.contains(e.target);
-  if (!insideWrap && !insideDropdown && !insidePanel && !insidePuterPanel) {
+  const specialPanelEl = document.getElementById("specialModelsPanel");
+  const insideSpecialPanel = specialPanelEl && specialPanelEl.contains(e.target);
+  if (
+    !insideWrap &&
+    !insideDropdown &&
+    !insidePanel &&
+    !insidePuterPanel &&
+    !insideSpecialPanel
+  ) {
     closeAllModelMenus();
   }
 });

@@ -143,8 +143,8 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="static/style.css?v=0.0.524" />
-    <link rel="stylesheet" href="/static/catura-fixes.css?v=0.0.524">
+    <link rel="stylesheet" href="static/style.css?v=0.0.525" />
+    <link rel="stylesheet" href="/static/catura-fixes.css?v=0.0.525">
     <!-- this is CSS linking section -->
 
     <link rel="manifest" href="/manifest.json" />
@@ -1645,6 +1645,29 @@
                 </svg>
               </div>
 
+              <!-- ── SPECIAL MODELS ROW (click-to-open sub-panel, under Puter) ── -->
+              <div
+                class="model-more-row"
+                id="specialModelsRow"
+                onclick="toggleSpecialModels(event)"
+              >
+                <span class="model-more-label">Special models</span>
+                <svg
+                  class="model-more-arrow"
+                  id="specialModelsArrow"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </div>
+
               <div
                 class="model-option"
                 data-model="apep"
@@ -1919,6 +1942,51 @@
                   <div class="model-option-name">Grok 4</div>
                   <div class="model-option-desc">
                     xAI's coding &amp; agentic model · Grok 4, via Puter
+                  </div>
+                </div>
+                <div class="model-option-check">✓</div>
+              </div>
+            </div>
+
+            <!-- ── SPECIAL MODELS FLOATING PANEL (nested inside "More models")
+                     Same pattern as the Puter panel: outside moreModelsPanel so
+                     overflow never clips it; desktop = click-to-open beside the
+                     More-models panel; mobile = its own bottom-sheet level. ── -->
+            <div class="model-more-panel" id="specialModelsPanel">
+              <div class="model-more-panel-title">Special models</div>
+              <!-- Back button — mobile only — returns to More models panel -->
+              <button
+                type="button"
+                class="model-more-back-btn"
+                aria-label="Back"
+                id="specialModelsBackBtn"
+                onclick="goBackToMoreModels(event)"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+                Back to more models
+              </button>
+              <div
+                class="model-option"
+                data-model="fable52"
+                data-name="Fable 5.2"
+                onclick="selectModel('fable52', 'Fable 5.2', event)"
+              >
+                <div class="model-option-info">
+                  <div class="model-option-name">Fable 5.2</div>
+                  <div class="model-option-desc">
+                    Deepest reasoning, thinking, vision &amp; PDFs · Anthropic
+                    Claude Fable 5.2
                   </div>
                 </div>
                 <div class="model-option-check">✓</div>
@@ -2289,19 +2357,19 @@
     ></script>
 
     <!-- ✅ CACHE BUSTING - VERSION PARAMETER -->
-    <script src="static/firebase-config.js?v=0.0.524"></script>
-    <script src="static/live-sync.js?v=0.0.524"></script>
-    <script src="static/logic.js?v=0.0.524"></script>
-    <script src="static/home-ui.js?v=0.0.524"></script>
-    <script src="static/feedback.js?v=0.0.524"></script>
-    <script src="static/file-upload.js?v=0.0.524"></script>
-    <script src="/static/catura-fixes.js?v=0.0.524"></script>
+    <script src="static/firebase-config.js?v=0.0.525"></script>
+    <script src="static/live-sync.js?v=0.0.525"></script>
+    <script src="static/logic.js?v=0.0.525"></script>
+    <script src="static/home-ui.js?v=0.0.525"></script>
+    <script src="static/feedback.js?v=0.0.525"></script>
+    <script src="static/file-upload.js?v=0.0.525"></script>
+    <script src="/static/catura-fixes.js?v=0.0.525"></script>
 
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker
-            .register("/service-worker.js?v=0.0.524")
+            .register("/service-worker.js?v=0.0.525")
             .catch((err) =>
               console.warn("Service worker registration failed:", err),
             );
