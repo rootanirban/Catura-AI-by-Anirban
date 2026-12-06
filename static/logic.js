@@ -7222,6 +7222,7 @@ const MODEL_ICONS = {
   cohere: "Cohere.png",
   cohere_plus: "Cohere.png",
   fable52: "claude.png",
+  qwen4max: "qwen.png",
   gemma: "google.png",
   gemma4: "google.png",
   glm: "GLM.png",
@@ -7754,6 +7755,16 @@ const EFFORT_CAPS = {
   fable52: {
     default: "high",
     levels: { low: "low", medium: "medium", high: "high", max: "max" },
+  },
+  qwen4max: {
+    default: "high",
+    levels: {
+      off: "off",
+      low: "low",
+      medium: "medium",
+      high: "high",
+      max: "max",
+    },
   },
   // Cohere Command A+: thinking {type, token_budget}. Values are the budget hint
   // shown next to the label (keep keys in sync with EFFORT_CAPS in main.py).

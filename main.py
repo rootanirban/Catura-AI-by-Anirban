@@ -1080,6 +1080,7 @@ _CHAT_MODEL_KEYS = frozenset(
         "gemma4",
         "gemini35flash",
         "gemini4hydrogen",
+        "qwen4max",
     }
 )
 _MAX_FILE_URLS_PER_REQUEST = 10
@@ -5889,6 +5890,14 @@ EFFORT_CAPS = {
         "high": "high",
         "max": "xhigh",
     },
+    # Qwen4-Max (bansos gateway): off disables thinking, max = deepest tier
+    "qwen4max": {
+        "off": "off",
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "max": "max",
+    },
     # Gemini 3.5 Flash-Lite: thinkingLevel minimal|low|medium|high
     "gemini35flash": {
         "off": "minimal",
@@ -7038,6 +7047,480 @@ _FABLE_RETRY_NOTE = (
     "\n\n[Note: the user attached an image or PDF that could not be processed. "
     "Tell them you could not see it.]"
 )
+
+# ============================================================
+# 🧠 QWEN4-MAX — bansos.gratis gateway (OpenAI Chat Completions)
+# ============================================================
+# Reuses the SAME gateway credentials as Claude Fable 5.2 (BANSOS_BASE_URL +
+# the existing bansos API key env var). No new key, no frontend key.
+#
+# Full power is requested by default:
+#   • reasoning          -> reasoning_effort + chat_template_kwargs.enable_thinking
+#                           + thinking_budget (streamed back in reasoning_content)
+#   • native tool calling -> OpenAI "tools"/"tool_calls" loop, wired to the SAME
+#                           server-side tools every other model here uses
+#   • effort adjustable   -> off | low | medium | high | max (EFFORT_CAPS below)
+#
+# Any of those fields that this gateway doesn't understand is detected from the
+# 400/422 error body, remembered in _QWEN4MAX_UNSUPPORTED, and dropped from all
+# later requests — so an unsupported field degrades instead of breaking chat.
+QWEN4MAX_MODEL_ID = os.getenv("QWEN4MAX_MODEL_ID", "qwen4-max").strip() or "qwen4-max"
+
+# Same key the Fable handler uses. If your Fable key is read from a different
+# env name, just add that name to this chain — nothing else changes.
+QWEN4MAX_API_KEY = (
+    os.getenv("BANSOS_API_KEY", "")
+    or os.getenv("BANSOS_GRATIS_API_KEY", "")
+    or os.getenv("FABLE_API_KEY", "")
+).strip()
+
+try:
+    QWEN4MAX_MAX_TOKENS = max(
+        4096, min(128000, int(os.getenv("QWEN4MAX_MAX_TOKENS", "32768")))
+    )
+except ValueError:
+    QWEN4MAX_MAX_TOKENS = 32768
+
+try:
+    QWEN4MAX_TEMPERATURE = float(os.getenv("QWEN4MAX_TEMPERATURE", "0.7"))
+except ValueError:
+    QWEN4MAX_TEMPERATURE = 0.7
+
+try:
+    QWEN4MAX_TOP_P = float(os.getenv("QWEN4MAX_TOP_P", "0.95"))
+except ValueError:
+    QWEN4MAX_TOP_P = 0.95
+
+# Native OpenAI tool-calling loop on/off, and how many tool rounds per answer.
+QWEN4MAX_NATIVE_TOOLS = os.getenv("QWEN4MAX_NATIVE_TOOLS", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+)
+try:
+    QWEN4MAX_MAX_TOOL_ROUNDS = max(
+        0, min(6, int(os.getenv("QWEN4MAX_MAX_TOOL_ROUNDS", "3")))
+    )
+except ValueError:
+    QWEN4MAX_MAX_TOOL_ROUNDS = 3
+
+# Continuation legs when the model hits max_tokens mid-answer (same idea as GLM).
+try:
+    QWEN4MAX_MAX_LEGS = max(1, min(10, int(os.getenv("QWEN4MAX_MAX_LEGS", "6"))))
+except ValueError:
+    QWEN4MAX_MAX_LEGS = 6
+
+# Send attached images as native image_url parts. Off by default because text
+# extraction already reaches the model through the existing file pipeline;
+# flip QWEN4MAX_VISION=1 if this gateway serves a vision-capable qwen4-max.
+QWEN4MAX_VISION = os.getenv("QWEN4MAX_VISION", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
+try:
+    QWEN4MAX_MAX_IMAGES = max(1, min(8, int(os.getenv("QWEN4MAX_MAX_IMAGES", "4"))))
+except ValueError:
+    QWEN4MAX_MAX_IMAGES = 4
+
+try:
+    # Escape hatch, e.g. QWEN4MAX_EXTRA_BODY={"enable_search":false}
+    QWEN4MAX_EXTRA_BODY = json.loads(os.getenv("QWEN4MAX_EXTRA_BODY") or "{}")
+    if not isinstance(QWEN4MAX_EXTRA_BODY, dict):
+        QWEN4MAX_EXTRA_BODY = {}
+except ValueError:
+    QWEN4MAX_EXTRA_BODY = {}
+
+# Generic UI level -> what actually goes on the wire.
+# thinking_budget is in tokens; "max" asks for the model's deepest tier.
+QWEN4MAX_EFFORT_NATIVE = {
+    "off": {"reasoning_effort": "none", "enable_thinking": False, "budget": 0},
+    "low": {"reasoning_effort": "low", "enable_thinking": True, "budget": 2048},
+    "medium": {"reasoning_effort": "medium", "enable_thinking": True, "budget": 8192},
+    "high": {"reasoning_effort": "high", "enable_thinking": True, "budget": 16384},
+    "max": {"reasoning_effort": "high", "enable_thinking": True, "budget": 38912},
+}
+QWEN4MAX_DEFAULT_EFFORT = os.getenv("QWEN4MAX_DEFAULT_EFFORT", "medium").strip().lower()
+if QWEN4MAX_DEFAULT_EFFORT not in QWEN4MAX_EFFORT_NATIVE:
+    QWEN4MAX_DEFAULT_EFFORT = "medium"
+
+_QWEN4MAX_TRANSIENT_STATUS = (429, 500, 502, 503, 504, 529)
+# Fields this gateway has rejected at least once (learned at runtime, process-wide).
+_QWEN4MAX_UNSUPPORTED = set()
+# Every optional field we might have to drop, longest/most specific first.
+_QWEN4MAX_OPTIONAL_FIELDS = (
+    "chat_template_kwargs",
+    "reasoning_effort",
+    "thinking_budget",
+    "tool_choice",
+    "tools",
+    "top_p",
+    "temperature",
+)
+# ── Native tool schemas: the same tools every other model here already uses ──
+# run_tool()/tool_*() are reused verbatim, so behaviour, caching, API keys and
+# source badges stay identical to the rest of the app.
+QWEN4MAX_TOOL_SPECS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": "Search the live web for current, niche or checkable facts. Use whenever the answer could be out of date.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "The search query, in natural language.",
+                    }
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "city": {"type": "string", "description": "City name, e.g. Kolkata"}
+                },
+                "required": ["city"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_time",
+            "description": "Current date and time in a city, country or timezone.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "location": {
+                        "type": "string",
+                        "description": "City, country or timezone, e.g. Tokyo",
+                    }
+                },
+                "required": ["location"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_news",
+            "description": "Latest news headlines about a topic.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string", "description": "Topic or keyword."}
+                },
+                "required": ["topic"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_stock_price",
+            "description": "Live share price / market data for a company or ticker.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Company name or ticker, e.g. Reliance, AAPL",
+                    }
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_sports",
+            "description": "Live cricket / sports scores and fixtures.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Match, team or league."}
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "wikipedia_lookup",
+            "description": "Encyclopaedic summary of a person, place, event or concept.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string", "description": "What to look up."}
+                },
+                "required": ["topic"],
+            },
+        },
+    },
+]
+
+
+def _qwen4max_run_tool(name: str, args: dict):
+    """
+    Map a model-issued tool call onto this app's existing tool_* functions.
+    Returns the same dict shape run_tool() returns (so build_tool_context()
+    and build_sources_payload() work unchanged), or None.
+    """
+    if not isinstance(args, dict):
+        args = {}
+
+    def _s(key: str) -> str:
+        v = args.get(key)
+        return str(v).strip() if v is not None else ""
+
+    try:
+        if name == "web_search":
+            return tool_web_search(_s("query") or _s("topic"))
+        if name == "get_weather":
+            return tool_weather(f"weather in {_s('city')}")
+        if name == "get_time":
+            return tool_clock(f"what is the time in {_s('location')}")
+        if name == "get_news":
+            return tool_news(f"latest news about {_s('topic')}")
+        if name == "get_stock_price":
+            return tool_finance(f"{_s('query')} share price")
+        if name == "get_sports":
+            return tool_sports(_s("query"))
+        if name == "wikipedia_lookup":
+            return tool_wikipedia(f"wikipedia {_s('topic')}")
+    except Exception as e:
+        _log_unexpected(f"_qwen4max_run_tool({name})", e)
+        return None
+    return None
+
+
+def _qwen4max_attach_images(messages, vision_images):
+    """
+    Attach already-downloaded images to the last user turn as OpenAI
+    image_url parts. Accepts the shapes this codebase produces
+    ({"b64","mime"}), raw data: URLs, or ready-made content parts.
+    """
+    if not vision_images or not QWEN4MAX_VISION:
+        return messages
+    parts = []
+    for img in vision_images[:QWEN4MAX_MAX_IMAGES]:
+        try:
+            if isinstance(img, str) and img.startswith("data:"):
+                parts.append({"type": "image_url", "image_url": {"url": img}})
+            elif isinstance(img, dict) and img.get("type") == "image_url":
+                parts.append(img)
+            elif isinstance(img, dict) and img.get("b64"):
+                mime = img.get("mime") or "image/png"
+                parts.append(
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{mime};base64,{img['b64']}"},
+                    }
+                )
+        except (TypeError, KeyError):
+            continue
+    if not parts:
+        return messages
+    for i in range(len(messages) - 1, -1, -1):
+        if messages[i].get("role") == "user" and isinstance(
+            messages[i].get("content"), str
+        ):
+            messages[i] = {
+                "role": "user",
+                "content": [{"type": "text", "text": messages[i]["content"]}] + parts,
+            }
+            break
+    return messages
+
+
+def _qwen4max_sanitize_history(history):
+    """Keep only well-formed turns; never send empty content to the gateway."""
+    clean = []
+    for m in history or []:
+        if not isinstance(m, dict):
+            continue
+        role = m.get("role")
+        if role not in ("user", "assistant", "system", "tool"):
+            continue
+        content = m.get("content")
+        if isinstance(content, list):
+            clean.append({"role": role, "content": content})
+        elif isinstance(content, str) and content.strip():
+            clean.append({"role": role, "content": content})
+    return clean
+
+
+def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
+    """
+    Streaming call to qwen4-max through the bansos.gratis OpenAI-compatible
+    endpoint. Returns (response, None) on success or (None, error_message).
+
+    • Reasoning is requested via reasoning_effort + chat_template_kwargs
+      .enable_thinking + thinking_budget, and streams back in
+      `delta.reasoning_content` (also accepts `delta.reasoning`).
+    • Tools are sent in the standard OpenAI `tools` array; the caller runs
+      the tool-call loop.
+    • Any field this gateway rejects (400/422 mentioning it) is remembered
+      and dropped from every later request.
+    """
+    key = (api_key or QWEN4MAX_API_KEY).strip()
+    if not key:
+        return None, "Gateway API key not set in environment variables"
+
+    level = (effort or QWEN4MAX_DEFAULT_EFFORT).strip().lower()
+    native = QWEN4MAX_EFFORT_NATIVE.get(level, QWEN4MAX_EFFORT_NATIVE["medium"])
+
+    url = f"{BANSOS_BASE_URL}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+    }
+
+    attempts = 0
+    transient_retries = 0
+    while attempts < 6:
+        attempts += 1
+        drop = _QWEN4MAX_UNSUPPORTED
+
+        payload = {
+            "model": QWEN4MAX_MODEL_ID,
+            "messages": messages,
+            "stream": True,
+            "max_tokens": QWEN4MAX_MAX_TOKENS,
+        }
+        if "temperature" not in drop:
+            payload["temperature"] = QWEN4MAX_TEMPERATURE
+        if "top_p" not in drop:
+            payload["top_p"] = QWEN4MAX_TOP_P
+        if "reasoning_effort" not in drop:
+            payload["reasoning_effort"] = native["reasoning_effort"]
+        if "chat_template_kwargs" not in drop:
+            payload["chat_template_kwargs"] = {
+                "enable_thinking": bool(native["enable_thinking"])
+            }
+        if "thinking_budget" not in drop and native["budget"]:
+            payload["thinking_budget"] = min(
+                native["budget"], max(1024, QWEN4MAX_MAX_TOKENS - 2048)
+            )
+        if tools and "tools" not in drop:
+            payload["tools"] = tools
+            if "tool_choice" not in drop:
+                payload["tool_choice"] = "auto"
+        if QWEN4MAX_EXTRA_BODY:
+            payload.update(QWEN4MAX_EXTRA_BODY)
+
+        try:
+            resp = _http.post(
+                url,
+                headers=headers,
+                json=payload,
+                stream=True,
+                timeout=(20, None),  # no read timeout: long thinking runs must finish
+            )
+        except requests.exceptions.Timeout:
+            return None, "Request timed out"
+        except requests.exceptions.RequestException as e:
+            logger.warning(f"⚠️ [call_qwen4max_stream] network error: {e}")
+            return None, _client_safe_error(e, "call_qwen4max_stream")
+        except Exception as e:
+            _log_unexpected("call_qwen4max_stream", e)
+            return None, _client_safe_error(e, "call_qwen4max_stream")
+
+        if resp.status_code == 200:
+            return resp, None
+
+        # Read the error body once (small) so we can learn from it.
+        try:
+            body_text = resp.text[:2000]
+        except Exception:
+            body_text = ""
+        try:
+            err_msg = (
+                (resp.json() or {})
+                .get("error", {})
+                .get("message", f"HTTP {resp.status_code}")
+            )
+        except (ValueError, AttributeError, KeyError):
+            err_msg = f"HTTP {resp.status_code}"
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+        # Unsupported parameter? Drop it and retry immediately.
+        if resp.status_code in (400, 404, 422):
+            lowered = f"{err_msg} {body_text}".lower()
+            learned = False
+            for field in _QWEN4MAX_OPTIONAL_FIELDS:
+                if field in lowered and field not in _QWEN4MAX_UNSUPPORTED:
+                    _QWEN4MAX_UNSUPPORTED.add(field)
+                    logger.warning(
+                        f"⚠️ [qwen4-max] gateway rejected '{field}' — dropping it from future requests"
+                    )
+                    learned = True
+                    break
+            if learned:
+                continue
+            # Generic 400 with no named field: shed the reasoning extras once,
+            # then the tool array, before giving up.
+            if "chat_template_kwargs" not in _QWEN4MAX_UNSUPPORTED:
+                _QWEN4MAX_UNSUPPORTED.update(
+                    {"chat_template_kwargs", "thinking_budget"}
+                )
+                logger.warning(
+                    "⚠️ [qwen4-max] generic 4xx — retrying without thinking extras"
+                )
+                continue
+            if tools and "tools" not in _QWEN4MAX_UNSUPPORTED:
+                _QWEN4MAX_UNSUPPORTED.update({"tools", "tool_choice"})
+                logger.warning(
+                    "⚠️ [qwen4-max] generic 4xx — retrying without native tools"
+                )
+                continue
+            return None, err_msg
+
+        if resp.status_code in _QWEN4MAX_TRANSIENT_STATUS and transient_retries < 2:
+            transient_retries += 1
+            time.sleep(1.5 * transient_retries)
+            continue
+
+        return None, err_msg
+
+    return None, "Model unavailable after retries"
+
+
+def _qwen4max_iter_chunks(resp):
+    """Yield parsed JSON objects from an OpenAI-style SSE stream."""
+    for line in resp.iter_lines():
+        if not line:
+            continue
+        try:
+            decoded = line.decode("utf-8", "ignore").strip()
+        except Exception:
+            continue
+        if not decoded.startswith("data:"):
+            continue
+        payload = decoded[5:].strip()
+        if payload == "[DONE]":
+            return
+        try:
+            yield json.loads(payload)
+        except ValueError:
+            continue
+
+
 # Effort values the gateway rejected (e.g. "max") — remembered so later requests
 # skip straight to a value it accepts instead of failing once per message.
 _FABLE_REJECTED_EFFORTS = set()
@@ -8719,6 +9202,18 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 + FORMATTING_RULES
                 + NO_TOOL_CALL_RULE
             ),
+            "qwen4max": (
+                "You are Qwen4-Max, a frontier reasoning model with native tool use, "
+                "created by Anirban's AI assistant platform. You think carefully before "
+                "answering hard problems: break them down, check your own work, and give "
+                "complete, production-ready answers. "
+                "When a question depends on live or checkable facts (news, prices, weather, "
+                "scores, times, recent events), call the appropriate tool instead of guessing, "
+                "and cite the sources you were given as [1], [2]. "
+                "When writing code, output complete, runnable files — never fragments or "
+                "placeholders — and keep going until the whole file is finished. "
+                "Be direct, specific and accurate; say plainly when you do not know something."
+            ),
             "cohere": (
                 "Your name is Catura (pronounced kuh-CHUR-uh) Cohere Model. You are a highly capable "
                 "AI assistant created by Anirban — an independent developer based in India. "
@@ -8965,6 +9460,240 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                         "Set-Cookie": build_session_cookie(session_id),
                     }
                 ),
+            )
+            # ============================================================
+        # 🧠 QWEN4-MAX BRANCH — full reasoning + native tool calling
+        # ============================================================
+        if model == "qwen4max":
+            qwen_system = system_prompts.get("qwen4max", system_prompts["dagr"])
+            qwen_effort = resolve_effort("qwen4max", requested_effort)
+
+            def generate_qwen4max():
+                full_reply = ""  # everything streamed (saved to history)
+                since_tool_text = ""  # text since the last tool round (for resume)
+                thinking_open = False  # whether <think> is currently open
+
+                # ── Step 1: the app's own server-side tool routing (unchanged
+                # behaviour, identical to every other model in this file) ──
+                tool_result_qwen = None
+                if intent != "general" and not file_urls:
+                    yield f"data: {json.dumps({'status': 'tool_running', 'intent': intent})}\n\n"
+                    tool_result_qwen = run_tool(intent, prompt)
+
+                final_system_qwen = qwen_system
+                tool_context_qwen = build_tool_context(tool_result_qwen)
+                if tool_context_qwen:
+                    final_system_qwen += "\n\n" + tool_context_qwen
+
+                if tool_result_qwen:
+                    yield f"data: {json.dumps({'tool_used': tool_result_qwen.get('tool', ''), 'intent': intent})}\n\n"
+                    sp = build_sources_payload(tool_result_qwen)
+                    if sp:
+                        yield f"data: {sp}\n\n"
+
+                # ── Step 2: build the conversation ──
+                convo = [
+                    {"role": "system", "content": final_system_qwen}
+                ] + _qwen4max_sanitize_history(active_memory[-20:])
+                convo = _qwen4max_attach_images(convo, vision_images_for_prompt)
+
+                tool_rounds = 0
+                resume_after_cutoff = False
+                leg = 0
+
+                while leg < QWEN4MAX_MAX_LEGS:
+                    leg += 1
+
+                    if resume_after_cutoff and since_tool_text.strip():
+                        messages_for_call = convo + [
+                            {"role": "assistant", "content": since_tool_text},
+                            {"role": "user", "content": HANDOFF_CONTINUE_PROMPT},
+                        ]
+                    else:
+                        messages_for_call = convo
+
+                    use_tools = (
+                        QWEN4MAX_NATIVE_TOOLS
+                        and tool_rounds < QWEN4MAX_MAX_TOOL_ROUNDS
+                        and not resume_after_cutoff
+                    )
+
+                    resp, err = call_qwen4max_stream(
+                        messages_for_call,
+                        effort=qwen_effort,
+                        tools=QWEN4MAX_TOOL_SPECS if use_tools else None,
+                    )
+
+                    if resp is None:
+                        if full_reply.strip():
+                            break  # keep what we already streamed
+                        yield f"data: {json.dumps({'error': f'Qwen4-Max unavailable: {err}'})}\n\n"
+                        yield "data: [DONE]\n\n"
+                        return
+
+                    finish_reason = None
+                    tool_calls_acc = {}
+                    leg_text = ""
+
+                    try:
+                        for chunk in _qwen4max_iter_chunks(resp):
+                            if "error" in chunk:
+                                logger.warning(
+                                    f"⚠️ [qwen4-max] mid-stream error: {chunk['error']}"
+                                )
+                                break
+                            choices = chunk.get("choices")
+                            if not choices:
+                                continue
+                            choice = choices[0]
+                            if choice.get("finish_reason"):
+                                finish_reason = choice["finish_reason"]
+                            delta = choice.get("delta") or {}
+
+                            # ── thinking tokens ──
+                            reasoning = (
+                                delta.get("reasoning_content")
+                                or delta.get("reasoning")
+                                or ""
+                            )
+                            if reasoning:
+                                if not thinking_open:
+                                    thinking_open = True
+                                    full_reply += "<think>"
+                                    yield f"data: {json.dumps({'token': '<think>'}, ensure_ascii=False)}\n\n"
+                                full_reply += reasoning
+                                yield f"data: {json.dumps({'token': reasoning}, ensure_ascii=False)}\n\n"
+
+                            # ── answer tokens ──
+                            content = delta.get("content") or ""
+                            if isinstance(content, list):  # defensive: parts array
+                                content = "".join(
+                                    p.get("text", "")
+                                    for p in content
+                                    if isinstance(p, dict)
+                                )
+                            if content:
+                                if thinking_open:
+                                    thinking_open = False
+                                    full_reply += "</think>"
+                                    yield f"data: {json.dumps({'token': '</think>'}, ensure_ascii=False)}\n\n"
+                                full_reply += content
+                                leg_text += content
+                                since_tool_text += content
+                                yield f"data: {json.dumps({'token': content}, ensure_ascii=False)}\n\n"
+
+                            # ── tool call deltas ──
+                            for tc in delta.get("tool_calls") or []:
+                                idx = tc.get("index", 0)
+                                slot = tool_calls_acc.setdefault(
+                                    idx,
+                                    {
+                                        "id": "",
+                                        "type": "function",
+                                        "function": {"name": "", "arguments": ""},
+                                    },
+                                )
+                                if tc.get("id"):
+                                    slot["id"] = tc["id"]
+                                fn = tc.get("function") or {}
+                                if fn.get("name"):
+                                    slot["function"]["name"] = fn["name"]
+                                if fn.get("arguments"):
+                                    slot["function"]["arguments"] += fn["arguments"]
+                    except requests.exceptions.RequestException as e:
+                        logger.warning(f"⚠️ [qwen4-max] stream dropped: {e}")
+                        finish_reason = "length" if full_reply.strip() else None
+                    except Exception as e:
+                        _log_unexpected("generate_qwen4max stream", e)
+                    finally:
+                        try:
+                            resp.close()
+                        except Exception:
+                            pass
+
+                    # ── Tool round: run the calls, feed results back, loop ──
+                    if tool_calls_acc:
+                        if thinking_open:
+                            thinking_open = False
+                            full_reply += "</think>"
+                            yield f"data: {json.dumps({'token': '</think>'}, ensure_ascii=False)}\n\n"
+
+                        ordered = [tool_calls_acc[k] for k in sorted(tool_calls_acc)]
+                        ordered = [c for c in ordered if c["function"]["name"]]
+                        if not ordered:
+                            break
+
+                        for c in ordered:
+                            if not c.get("id"):
+                                c["id"] = f"call_{uuid.uuid4().hex[:12]}"
+
+                        convo.append(
+                            {
+                                "role": "assistant",
+                                "content": leg_text or "",
+                                "tool_calls": ordered,
+                            }
+                        )
+
+                        for c in ordered:
+                            fname = c["function"]["name"]
+                            try:
+                                fargs = json.loads(c["function"]["arguments"] or "{}")
+                            except ValueError:
+                                fargs = {}
+                            yield f"data: {json.dumps({'status': 'tool_running', 'intent': fname})}\n\n"
+                            result = _qwen4max_run_tool(fname, fargs)
+                            if result:
+                                yield f"data: {json.dumps({'tool_used': result.get('tool', fname), 'intent': fname})}\n\n"
+                                sp = build_sources_payload(result)
+                                if sp:
+                                    yield f"data: {sp}\n\n"
+                                tool_text = build_tool_context(result)
+                            else:
+                                tool_text = (
+                                    f"The tool '{fname}' returned no data. "
+                                    "Tell the user you couldn't retrieve it; do not invent a result."
+                                )
+                            convo.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": c["id"],
+                                    "content": tool_text[:12000],
+                                }
+                            )
+
+                        tool_rounds += 1
+                        since_tool_text = ""
+                        resume_after_cutoff = False
+                        continue
+
+                    # ── Cut off at max_tokens: continue exactly where it stopped ──
+                    if finish_reason == "length" and full_reply.strip():
+                        resume_after_cutoff = True
+                        continue
+
+                    break  # normal finish
+
+                if thinking_open:
+                    full_reply += "</think>"
+                    yield f"data: {json.dumps({'token': '</think>'}, ensure_ascii=False)}\n\n"
+
+                # ── Persist to the same in-memory history every model uses ──
+                if full_reply.strip() and not ghost_mode:
+                    try:
+                        active_memory.append(
+                            {"role": "assistant", "content": full_reply}
+                        )
+                        user_memory[mem_key] = active_memory[-40:]
+                    except Exception as e:
+                        _log_unexpected("generate_qwen4max persist", e)
+
+                yield "data: [DONE]\n\n"
+
+            return StreamingResponse(
+                generate_qwen4max(),
+                media_type="text/event-stream",
+                headers=_rl({"Set-Cookie": build_session_cookie(session_id)}),
             )
 
         # ── GLM: Z.ai API (ZAI_API_KEY) — glm-4.7-flash (free tier) ──
