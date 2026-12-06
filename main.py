@@ -5916,7 +5916,7 @@ EFFORT_CAPS = {
         "high": 12000,
         "max": 31000,
     },
-    # Claude Fable 5.2 (Anthropic Messages API): adaptive thinking is ALWAYS on and
+    # Claude Fable 5.2 (via the BANSOS gateway): adaptive thinking is ALWAYS on and
     # cannot be disabled, so there is no "off" level. output_config.effort accepts
     # low | medium | high | xhigh | max (API default: high). The UI has 5 stops, so
     # "max" is the top stop; set FABLE_MAX_EFFORT=xhigh to make it send "xhigh".
@@ -6977,25 +6977,41 @@ def iter_cohere_stream(resp):
 
 
 # ============================================================
-# ✅ HELPER: Anthropic Messages API — claude-fable-5-2 ("Special models")
-# Official endpoint, key = BANSOS_API_KEY (set in Render env vars).
+# ✅ HELPER: Claude Fable 5.2 via the BANSOS gateway ("Special models")
+# Gateway: https://bansos.gratis/v1   key = BANSOS_API_KEY (Render env var)
+#   model id (as listed by the gateway): claude-fable-5.2
 #
-# Fable 5.2 specifics (per Anthropic's migration guide):
-#   • adaptive thinking is always on (thinking.type "disabled" / budget_tokens → 400)
-#   • depth is controlled ONLY by output_config.effort (low|medium|high|xhigh|max)
-#   • thinking text is hidden unless thinking.display = "summarized"
-#   • temperature / top_p / top_k must be omitted; assistant prefill is a 400
-#   • 1M context, up to 128K output tokens (thinking + answer share max_tokens)
-#   • native image + PDF (document) input blocks
-#   • safety classifiers can end a turn with stop_reason "refusal"
+# The gateway is a third-party proxy, NOT api.anthropic.com, so the request goes
+# to BANSOS_BASE_URL. It is OpenAI-compatible, so the primary protocol is
+# Chat Completions (`/chat/completions`, `reasoning_effort`, reasoning streamed
+# back in `reasoning_content`). If the gateway answers 404/405 for that route
+# the call transparently falls back to the Anthropic Messages format
+# (`/messages`, adaptive thinking + output_config.effort). Force one with
+# FABLE_PROTOCOL=openai|anthropic.
+#
+# Underlying model facts (Claude Fable 5.2): adaptive thinking is always on and
+# cannot be disabled; effort low|medium|high|xhigh|max; no temperature/top_p;
+# no assistant prefill; 1M context, up to 128K output; native image + PDF input;
+# safety classifiers can end a turn with a "refusal".
 # ============================================================
-FABLE_API_URL = (
-    os.getenv("FABLE_API_URL", "https://api.anthropic.com/v1/messages").strip()
-    or "https://api.anthropic.com/v1/messages"
+BANSOS_BASE_URL = (
+    os.getenv("BANSOS_BASE_URL", "https://bansos.gratis/v1").strip().rstrip("/")
+    or "https://bansos.gratis/v1"
 )
 FABLE_API_VERSION = "2023-06-01"
 FABLE_MODEL_ID = (
-    os.getenv("FABLE_MODEL_ID", "claude-fable-5-2").strip() or "claude-fable-5-2"
+    os.getenv("FABLE_MODEL_ID", "claude-fable-5.2").strip() or "claude-fable-5.2"
+)
+FABLE_PROTOCOL = os.getenv("FABLE_PROTOCOL", "auto").strip().lower()
+if FABLE_PROTOCOL not in ("auto", "openai", "anthropic"):
+    FABLE_PROTOCOL = "auto"
+# Send PDFs as native file parts on the OpenAI route. Off by default: many
+# gateways ignore unknown part types silently, so extracted text is the safe
+# default (scanned PDFs with no text layer still go as a native file part).
+FABLE_NATIVE_PDF = os.getenv("FABLE_NATIVE_PDF", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
 )
 try:
     # Thinking tokens count toward max_tokens, so keep generous headroom.
@@ -7007,18 +7023,55 @@ except ValueError:
 FABLE_MAX_EFFORT = os.getenv("FABLE_MAX_EFFORT", "max").strip().lower()
 if FABLE_MAX_EFFORT not in ("max", "xhigh"):
     FABLE_MAX_EFFORT = "max"
+try:
+    # Escape hatch: extra JSON merged into the request body, e.g.
+    # FABLE_EXTRA_BODY={"thinking":{"type":"adaptive","display":"summarized"}}
+    FABLE_EXTRA_BODY = json.loads(os.getenv("FABLE_EXTRA_BODY") or "{}")
+    if not isinstance(FABLE_EXTRA_BODY, dict):
+        FABLE_EXTRA_BODY = {}
+except ValueError:
+    FABLE_EXTRA_BODY = {}
 
 _FABLE_IMAGE_MIMES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 _FABLE_TRANSIENT_STATUS = (429, 500, 502, 503, 504, 529)
-_FABLE_IMAGE_FALLBACK_NOTE = (
+_FABLE_RETRY_NOTE = (
     "\n\n[Note: the user attached an image or PDF that could not be processed. "
     "Tell them you could not see it.]"
 )
+# Effort values the gateway rejected (e.g. "max") — remembered so later requests
+# skip straight to a value it accepts instead of failing once per message.
+_FABLE_REJECTED_EFFORTS = set()
+
+
+def _fable_error_message(resp, status):
+    """Best-effort error text from an OpenAI- or Anthropic-style error body."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return f"HTTP {status}"
+    msg = None
+    if isinstance(body, dict):
+        err = body.get("error")
+        if isinstance(err, dict):
+            msg = err.get("message")
+        elif isinstance(err, str):
+            msg = err
+        if not msg:
+            msg = body.get("message") or body.get("detail")
+    return msg if isinstance(msg, str) and msg else f"HTTP {status}"
+
+
+def _fable_retry_wait(resp, attempt):
+    """Seconds to back off before retrying a transient error (honours Retry-After)."""
+    try:
+        return min(10.0, float(resp.headers.get("retry-after")))
+    except (TypeError, ValueError):
+        return 2.0 * attempt
 
 
 def _fable_image_block(img):
-    """{"mime","b64"} -> Anthropic image block, or None if it can't be converted.
-    Anthropic accepts only jpeg/png/gif/webp, so bmp/tiff/ico etc. are
+    """{"mime","b64"} -> Anthropic-style image block, or None if it can't be
+    converted. Only jpeg/png/gif/webp are accepted, so bmp/tiff/ico etc. are
     re-encoded to PNG with Pillow (svg can't be rasterised here → None)."""
     mime = (img.get("mime") or "").lower().split(";")[0].strip()
     if mime == "image/jpg":
@@ -7051,16 +7104,13 @@ def _fable_image_block(img):
         return None
 
 
-def _to_anthropic_messages(messages, vision_images=None, pdf_docs=None):
+def _fable_clean_turns(messages):
     """
-    Chat-style messages -> Anthropic `messages`.
-    - system turns are skipped (the system prompt is sent separately)
-    - <think>…</think> saved in earlier assistant turns is stripped, so the
-      model never receives its own reasoning back as plain text
-    - empty turns are dropped, consecutive same-role turns are merged, and the
-      list is forced to start with a user turn (Anthropic requires it)
-    - PDFs ("document" blocks) and images are attached to the LAST user turn,
-      placed BEFORE the text as Anthropic recommends
+    Chat history -> plain [{"role","content": str}] turns the API will accept:
+    system turns are skipped (sent separately), <think>…</think> saved in older
+    assistant replies is stripped (the model never receives its own reasoning
+    back), empty turns are dropped, consecutive same-role turns are merged, and
+    the list is forced to start with a user turn.
     """
     out = []
     for m in messages:
@@ -7083,70 +7133,235 @@ def _to_anthropic_messages(messages, vision_images=None, pdf_docs=None):
             out.append({"role": role, "content": text})
     while out and out[0]["role"] != "user":
         out.pop(0)
-
-    if (vision_images or pdf_docs) and out:
-        idx = next(
-            (i for i in range(len(out) - 1, -1, -1) if out[i]["role"] == "user"), None
-        )
-        if idx is not None:
-            blocks, skipped = [], 0
-            for doc in pdf_docs or []:
-                block = {
-                    "type": "document",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "application/pdf",
-                        "data": doc["b64"],
-                    },
-                }
-                if doc.get("title"):
-                    block["title"] = doc["title"]
-                blocks.append(block)
-            for img in vision_images or []:
-                b = _fable_image_block(img)
-                if b:
-                    blocks.append(b)
-                else:
-                    skipped += 1
-            text = (
-                out[idx]["content"] or "Please analyse the attached file(s) in detail."
-            )
-            if skipped:
-                text += (
-                    f"\n\n[Note: {skipped} attached image(s) were in a format that "
-                    "could not be processed (e.g. SVG).]"
-                )
-            blocks.append({"type": "text", "text": text})
-            out[idx]["content"] = blocks
     return out
 
 
-def call_fable_stream(
-    system_blocks,
-    messages,
-    api_key,
-    effort=None,
-    model_id=FABLE_MODEL_ID,
-    vision_images=None,
-    pdf_docs=None,
+def _last_user_index(turns):
+    return next(
+        (i for i in range(len(turns) - 1, -1, -1) if turns[i]["role"] == "user"),
+        None,
+    )
+
+
+def _to_anthropic_messages(messages, vision_images=None, pdf_docs=None):
+    """Anthropic Messages format. Files go on the LAST user turn, before the text."""
+    out = _fable_clean_turns(messages)
+    idx = _last_user_index(out)
+    if (vision_images or pdf_docs) and idx is not None:
+        blocks, skipped = [], 0
+        for doc in pdf_docs or []:
+            block = {
+                "type": "document",
+                "source": {
+                    "type": "base64",
+                    "media_type": "application/pdf",
+                    "data": doc["b64"],
+                },
+            }
+            if doc.get("title"):
+                block["title"] = doc["title"]
+            blocks.append(block)
+        for img in vision_images or []:
+            b = _fable_image_block(img)
+            if b:
+                blocks.append(b)
+            else:
+                skipped += 1
+        text = out[idx]["content"] or "Please analyse the attached file(s) in detail."
+        if skipped:
+            text += (
+                f"\n\n[Note: {skipped} attached image(s) were in a format that "
+                "could not be processed (e.g. SVG).]"
+            )
+        blocks.append({"type": "text", "text": text})
+        out[idx]["content"] = blocks
+    return out
+
+
+def _to_openai_messages(
+    system_blocks, messages, vision_images=None, pdf_docs=None, pdf_mode="auto"
 ):
     """
-    Dedicated streaming call for Claude Fable 5.2 (Anthropic Messages API).
-    Completely isolated from every other model — only uses BANSOS_API_KEY.
-
-    `effort` is the native output_config.effort value (low|medium|high|xhigh|max);
-    None leaves the API default (high). Adaptive thinking is requested with
-    display="summarized" so the reasoning shows in the UI's thinking panel.
-
-    Self-healing: if the API 400s on images/PDFs, thinking.display or
-    output_config, the call retries without just that part. Transient errors
-    (429/5xx/529 overloaded) are retried twice with a short back-off.
+    OpenAI Chat Completions format (system message first).
+      images → {"type":"image_url"} data-URL parts
+      PDFs   → pdf_mode "auto": extracted text inlined when the PDF has a text
+               layer, else a native {"type":"file"} part; "native": always a
+               file part; "text": text only (unreadable scans are dropped).
     """
-    if not api_key:
-        return None, "BANSOS_API_KEY not set in environment variables"
+    sys_text = "\n\n".join(
+        b.get("text", "")
+        for b in (system_blocks or [])
+        if isinstance(b, dict) and b.get("text")
+    )
+    turns = _fable_clean_turns(messages)
+    out = ([{"role": "system", "content": sys_text}] if sys_text else []) + turns
+    idx = _last_user_index(turns)
+    if (vision_images or pdf_docs) and idx is not None:
+        pos = idx + (1 if sys_text else 0)
+        parts, extra_text, skipped = [], "", 0
+        for doc in pdf_docs or []:
+            title = doc.get("title") or "document.pdf"
+            text = ""
+            if pdf_mode != "native":
+                try:
+                    text = _extract_pdf_text(base64.b64decode(doc["b64"]))
+                except ValueError:
+                    text = ""
+            if text:
+                extra_text += (
+                    f"\n\n=== ATTACHED FILE (PDF: {title}) ===\n"
+                    f"{text[:MAX_TEXT_FILE_BYTES]}\n=== END OF PDF ==="
+                )
+            elif pdf_mode == "text":
+                skipped += 1
+            else:
+                parts.append(
+                    {
+                        "type": "file",
+                        "file": {
+                            "filename": title,
+                            "file_data": "data:application/pdf;base64," + doc["b64"],
+                        },
+                    }
+                )
+        for img in vision_images or []:
+            b = _fable_image_block(img)
+            if b:
+                src = b["source"]
+                parts.append(
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:{src['media_type']};base64,{src['data']}"
+                        },
+                    }
+                )
+            else:
+                skipped += 1
+        text = out[pos]["content"] or "Please analyse the attached file(s) in detail."
+        text += extra_text
+        if skipped:
+            text += (
+                f"\n\n[Note: {skipped} attached file(s) could not be processed "
+                "(unsupported format, e.g. SVG or a scanned PDF).]"
+            )
+        out[pos]["content"] = [{"type": "text", "text": text}] + parts
+    return out
 
+
+def _fable_append_note(messages, note):
+    """Copy of `messages` with `note` appended to the last user turn."""
+    msgs = [dict(m) for m in messages]
+    for i in range(len(msgs) - 1, -1, -1):
+        if msgs[i].get("role") == "user":
+            msgs[i]["content"] = str(msgs[i].get("content", "")) + note
+            break
+    return msgs
+
+
+def _fable_request_openai(
+    api_key, system_blocks, messages, effort, model_id, vision_images, pdf_docs
+):
+    """One OpenAI-format streaming request with self-healing retries.
+    Returns (resp, err, endpoint_unsupported)."""
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+    }
+    if effort in _FABLE_REJECTED_EFFORTS:
+        effort = "high" if "high" not in _FABLE_REJECTED_EFFORTS else None
+    payload = {"model": model_id, "stream": True, "max_tokens": FABLE_MAX_TOKENS}
+    if effort:
+        payload["reasoning_effort"] = effort
+    payload.update(FABLE_EXTRA_BODY)
+
+    use_images = bool(vision_images)
+    pdf_mode = "native" if FABLE_NATIVE_PDF else "auto"
+    msgs = messages
+    transient = 0
+    err_msg = "Unknown error"
+    for _attempt in range(9):
+        payload["messages"] = _to_openai_messages(
+            system_blocks,
+            msgs,
+            vision_images if use_images else None,
+            pdf_docs,
+            pdf_mode,
+        )
+        resp = _http.post(
+            f"{BANSOS_BASE_URL}/chat/completions",
+            headers=headers,
+            json=payload,
+            stream=True,
+            timeout=(10, 300),
+        )
+        if resp.status_code == 200:
+            return resp, None, False
+
+        status = resp.status_code
+        err_msg = _fable_error_message(resp, status)
+        retry_resp = resp
+        low = err_msg.lower()
+        if status in _FABLE_TRANSIENT_STATUS and transient < 3:
+            transient += 1
+            wait = _fable_retry_wait(retry_resp, transient)
+            retry_resp.close()
+            logger.warning(f"⚠️ [fable/openai] HTTP {status} — retry in {wait:.1f}s")
+            time.sleep(wait)
+            continue
+        retry_resp.close()
+        if status in (404, 405):
+            return None, err_msg, True
+        if status in (401, 403):
+            return (
+                None,
+                f"authentication failed — check BANSOS_API_KEY ({err_msg})",
+                False,
+            )
+        if status in (400, 422):
+            if (
+                pdf_docs
+                and pdf_mode != "text"
+                and any(k in low for k in ("pdf", "file", "document"))
+            ):
+                logger.warning(f"⚠️ [fable/openai] PDF part rejected ({err_msg})")
+                pdf_mode = "text"
+                continue
+            if use_images and any(k in low for k in ("image", "media_type", "base64")):
+                logger.warning(f"⚠️ [fable/openai] image rejected ({err_msg})")
+                use_images = False
+                msgs = _fable_append_note(messages, _FABLE_RETRY_NOTE)
+                continue
+            if "reasoning_effort" in payload and (
+                "effort" in low or "reasoning" in low
+            ):
+                bad = payload["reasoning_effort"]
+                _FABLE_REJECTED_EFFORTS.add(bad)
+                if bad in ("max", "xhigh"):
+                    payload["reasoning_effort"] = "high"
+                else:
+                    payload.pop("reasoning_effort", None)
+                continue
+            if "max_tokens" in payload and "max" in low and "token" in low:
+                smaller = payload["max_tokens"] // 2
+                if smaller >= 4096:
+                    payload["max_tokens"] = smaller
+                else:
+                    payload.pop("max_tokens", None)
+                continue
+        return None, err_msg, False
+    return None, err_msg, False
+
+
+def _fable_request_anthropic(
+    api_key, system_blocks, messages, effort, model_id, vision_images, pdf_docs
+):
+    """One Anthropic-Messages-format streaming request with self-healing retries.
+    Returns (resp, err, endpoint_unsupported)."""
     headers = {
         "x-api-key": api_key,
+        "Authorization": f"Bearer {api_key}",  # some gateways only read this one
         "anthropic-version": FABLE_API_VERSION,
         "content-type": "application/json",
         "accept": "text/event-stream",
@@ -7160,106 +7375,124 @@ def call_fable_stream(
     }
     if effort:
         payload["output_config"] = {"effort": effort}
+    payload.update(FABLE_EXTRA_BODY)
 
     use_images = bool(vision_images)
     use_pdfs = bool(pdf_docs)
     msgs = messages
-    transient_retries = 0
+    transient = 0
     err_msg = "Unknown error"
-    try:
-        for _attempt in range(7):
-            payload["messages"] = _to_anthropic_messages(
-                msgs,
-                vision_images if use_images else None,
-                pdf_docs if use_pdfs else None,
-            )
-            if not payload["messages"]:
-                return None, "Nothing to send — the conversation is empty."
-            resp = _http.post(
-                FABLE_API_URL,
-                headers=headers,
-                json=payload,
-                stream=True,
-                timeout=(10, 300),
-            )
-            if resp.status_code == 200:
-                return resp, None
+    for _attempt in range(9):
+        payload["messages"] = _to_anthropic_messages(
+            msgs,
+            vision_images if use_images else None,
+            pdf_docs if use_pdfs else None,
+        )
+        if not payload["messages"]:
+            return None, "Nothing to send — the conversation is empty.", False
+        resp = _http.post(
+            f"{BANSOS_BASE_URL}/messages",
+            headers=headers,
+            json=payload,
+            stream=True,
+            timeout=(10, 300),
+        )
+        if resp.status_code == 200:
+            return resp, None, False
 
-            status = resp.status_code
-            try:
-                err_body = resp.json()
-                err_msg = (err_body.get("error") or {}).get(
-                    "message"
-                ) or f"HTTP {status}"
-                if not isinstance(err_msg, str):
-                    err_msg = f"HTTP {status}"
-            except (ValueError, KeyError, AttributeError):
-                err_msg = f"HTTP {status}"
-            retry_after = resp.headers.get("retry-after")
+        status = resp.status_code
+        err_msg = _fable_error_message(resp, status)
+        low = err_msg.lower()
+        if status in _FABLE_TRANSIENT_STATUS and transient < 3:
+            transient += 1
+            wait = _fable_retry_wait(resp, transient)
             resp.close()
-            low = err_msg.lower()
-
-            if status in _FABLE_TRANSIENT_STATUS and transient_retries < 2:
-                transient_retries += 1
-                try:
-                    wait = (
-                        min(8.0, float(retry_after))
-                        if retry_after
-                        else 1.5 * transient_retries
-                    )
-                except ValueError:
-                    wait = 1.5 * transient_retries
-                logger.warning(
-                    f"⚠️ [call_fable_stream] HTTP {status} — retry in {wait:.1f}s"
-                )
-                time.sleep(wait)
+            logger.warning(f"⚠️ [fable/anthropic] HTTP {status} — retry in {wait:.1f}s")
+            time.sleep(wait)
+            continue
+        resp.close()
+        if status in (404, 405):
+            return None, err_msg, True
+        if status in (401, 403):
+            return (
+                None,
+                f"authentication failed — check BANSOS_API_KEY ({err_msg})",
+                False,
+            )
+        if status in (400, 422):
+            if use_pdfs and any(k in low for k in ("pdf", "document")):
+                use_pdfs = False
+                msgs = _fable_append_note(messages, _FABLE_RETRY_NOTE)
                 continue
-            if status in (401, 403):
-                return None, "authentication failed — check BANSOS_API_KEY"
-            if status == 400:
-                if use_pdfs and any(k in low for k in ("pdf", "document")):
-                    logger.warning(
-                        f"⚠️ [call_fable_stream] PDF rejected ({err_msg}) — retrying without it"
-                    )
-                    use_pdfs = False
-                    msgs = [dict(m) for m in messages]
-                    for i in range(len(msgs) - 1, -1, -1):
-                        if msgs[i].get("role") == "user":
-                            msgs[i]["content"] = (
-                                str(msgs[i].get("content", ""))
-                                + _FABLE_IMAGE_FALLBACK_NOTE
-                            )
-                            break
-                    continue
-                if use_images and any(
-                    k in low for k in ("image", "media_type", "base64")
-                ):
-                    logger.warning(
-                        f"⚠️ [call_fable_stream] image rejected ({err_msg}) — retrying text-only"
-                    )
-                    use_images = False
-                    msgs = [dict(m) for m in messages]
-                    for i in range(len(msgs) - 1, -1, -1):
-                        if msgs[i].get("role") == "user":
-                            msgs[i]["content"] = (
-                                str(msgs[i].get("content", ""))
-                                + _FABLE_IMAGE_FALLBACK_NOTE
-                            )
-                            break
-                    continue
-                if "display" in payload["thinking"] and "display" in low:
-                    payload["thinking"].pop("display", None)
-                    continue
-                if "output_config" in payload and (
-                    "effort" in low or "output_config" in low
-                ):
-                    payload.pop("output_config", None)
-                    continue
-                if "thinking" in payload and "thinking" in low:
-                    payload.pop("thinking", None)  # omitting it = adaptive on Fable
-                    continue
-            return None, err_msg
-        return None, err_msg
+            if use_images and any(k in low for k in ("image", "media_type", "base64")):
+                use_images = False
+                msgs = _fable_append_note(messages, _FABLE_RETRY_NOTE)
+                continue
+            thinking = payload.get("thinking")
+            if (
+                isinstance(thinking, dict)
+                and "display" in thinking
+                and "display" in low
+            ):
+                thinking.pop("display", None)
+                continue
+            if "output_config" in payload and (
+                "effort" in low or "output_config" in low
+            ):
+                payload.pop("output_config", None)
+                continue
+            if "thinking" in payload and "thinking" in low:
+                payload.pop("thinking", None)  # omitting it = adaptive on Fable
+                continue
+        return None, err_msg, False
+    return None, err_msg, False
+
+
+def call_fable_stream(
+    system_blocks,
+    messages,
+    api_key,
+    effort=None,
+    model_id=None,
+    vision_images=None,
+    pdf_docs=None,
+):
+    """
+    Streaming call for Claude Fable 5.2 through the BANSOS gateway. Isolated from
+    every other model — only uses BANSOS_API_KEY (+ optional BANSOS_BASE_URL).
+
+    `effort` = low|medium|high|xhigh|max (None → gateway default). Returns
+    (resp, None) on success or (None, error_text). `resp` is tagged with the
+    protocol that worked so iter_fable_stream() parses it correctly.
+    """
+    if not api_key:
+        return None, "BANSOS_API_KEY not set in environment variables"
+    model_id = model_id or FABLE_MODEL_ID
+    order = ["openai", "anthropic"] if FABLE_PROTOCOL == "auto" else [FABLE_PROTOCOL]
+    err = "Unknown error"
+    try:
+        for proto in order:
+            fn = (
+                _fable_request_openai if proto == "openai" else _fable_request_anthropic
+            )
+            resp, err, unsupported = fn(
+                api_key,
+                system_blocks,
+                messages,
+                effort,
+                model_id,
+                vision_images,
+                pdf_docs,
+            )
+            if resp is not None:
+                resp._fable_protocol = proto
+                return resp, None
+            if not unsupported:
+                return None, err
+            logger.warning(
+                f"⚠️ [call_fable_stream] {proto} route not available ({err})"
+            )
+        return None, err
     except requests.exceptions.Timeout:
         return None, "Request timed out"
     except requests.exceptions.RequestException as e:
@@ -7270,15 +7503,106 @@ def call_fable_stream(
         return None, _client_safe_error(e, "call_fable_stream")
 
 
-def iter_fable_stream(resp):
-    """
-    Parses Anthropic Messages SSE and yields (kind, value):
-      ("thinking", str)  — summarized reasoning   (content_block_delta / thinking_delta)
-      ("token", str)     — answer text            (content_block_delta / text_delta)
-      ("stop", dict)     — {"reason": str, "details": dict}  (message_delta)
-      ("error", str)     — provider error event
-    signature_delta / redacted_thinking / ping blocks are intentionally ignored.
-    """
+def _fable_text(content):
+    """Message/delta content (str or list of parts) -> text."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            p.get("text", "")
+            for p in content
+            if isinstance(p, dict) and isinstance(p.get("text"), str)
+        )
+    return ""
+
+
+_FABLE_FINISH_MAP = {
+    "stop": "end_turn",
+    "length": "max_tokens",
+    "content_filter": "refusal",
+}
+_FABLE_REASONING_KEYS = ("reasoning_content", "reasoning", "thinking")
+
+
+def _iter_fable_openai(resp):
+    """OpenAI chat-completions SSE (or a plain JSON body if the gateway ignored
+    stream=true) -> (kind, value) events."""
+    try:
+        ctype = (resp.headers.get("content-type") or "").lower()
+        if "application/json" in ctype:
+            try:
+                body = resp.json()
+            except ValueError:
+                body = None
+            if isinstance(body, dict):
+                if body.get("error"):
+                    yield "error", _fable_error_message(resp, resp.status_code)
+                    return
+                for ch in body.get("choices") or []:
+                    msg = ch.get("message") or {}
+                    for key in _FABLE_REASONING_KEYS:
+                        if isinstance(msg.get(key), str) and msg[key]:
+                            yield "thinking", msg[key]
+                            break
+                    text = _fable_text(msg.get("content"))
+                    if text:
+                        yield "token", text
+                    fr = ch.get("finish_reason")
+                    if fr:
+                        yield "stop", {
+                            "reason": _FABLE_FINISH_MAP.get(fr, str(fr)),
+                            "details": {},
+                        }
+            return
+        for raw in resp.iter_lines():
+            if not raw:
+                continue
+            line = (
+                raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+            )
+            if not line.startswith("data:"):
+                continue
+            body = line[5:].strip()
+            if body == "[DONE]":
+                break
+            if not body:
+                continue
+            try:
+                chunk = json.loads(body)
+            except ValueError:
+                continue
+            if not isinstance(chunk, dict):
+                continue
+            if chunk.get("error"):
+                err = chunk["error"]
+                msg = err.get("message") if isinstance(err, dict) else str(err)
+                yield "error", str(msg or "Gateway error")
+                break
+            for ch in chunk.get("choices") or []:
+                delta = ch.get("delta") or {}
+                for key in _FABLE_REASONING_KEYS:
+                    if isinstance(delta.get(key), str) and delta[key]:
+                        yield "thinking", delta[key]
+                        break
+                text = _fable_text(delta.get("content"))
+                if text:
+                    yield "token", text
+                fr = ch.get("finish_reason")
+                if fr:
+                    yield "stop", {
+                        "reason": _FABLE_FINISH_MAP.get(fr, str(fr)),
+                        "details": {},
+                    }
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+
+def _iter_fable_anthropic(resp):
+    """Anthropic Messages SSE -> (kind, value) events (signature_delta, pings and
+    redacted thinking are ignored)."""
     try:
         for raw in resp.iter_lines():
             if not raw:
@@ -7318,13 +7642,26 @@ def iter_fable_stream(resp):
                 break
             elif etype == "error":
                 err = evt.get("error") or {}
-                yield "error", str(err.get("message") or "Anthropic API error")
+                yield "error", str(err.get("message") or "Gateway error")
                 break
     finally:
         try:
             resp.close()
         except Exception:
             pass
+
+
+def iter_fable_stream(resp):
+    """
+    Yields (kind, value) from a call_fable_stream() response, whichever protocol
+    it came back in:
+      ("thinking", str) reasoning · ("token", str) answer text
+      ("stop", {"reason", "details"}) · ("error", str)
+    """
+    if getattr(resp, "_fable_protocol", "openai") == "anthropic":
+        yield from _iter_fable_anthropic(resp)
+    else:
+        yield from _iter_fable_openai(resp)
 
 
 # ============================================================
@@ -9111,7 +9448,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 ),
             )
 
-        # ── FABLE 5.2: Anthropic Messages API (BANSOS_API_KEY) — claude-fable-5-2 ──
+        # ── FABLE 5.2: BANSOS gateway (BANSOS_API_KEY) — claude-fable-5.2 ──
         # Adaptive thinking (always on) + effort + native image/PDF input.
         if model_key == "fable52":
             fable_key = os.getenv("BANSOS_API_KEY", "")
