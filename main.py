@@ -1081,6 +1081,7 @@ _CHAT_MODEL_KEYS = frozenset(
         "gemini35flash",
         "gemini4hydrogen",
         "qwen4max",
+        "kimik31pro",
     }
 )
 _MAX_FILE_URLS_PER_REQUEST = 10
@@ -5898,6 +5899,13 @@ EFFORT_CAPS = {
         "high": "high",
         "max": "max",
     },
+    # Kimi K3.1 Pro (bansos gateway): thinking is always on (no "off");
+    # reasoning_effort low | high | max. Keep in sync with EFFORT_CAPS.kimik31pro in logic.js.
+    "kimik31pro": {
+        "low": "low",
+        "high": "high",
+        "max": "max",
+    },
     # Gemini 3.5 Flash-Lite: thinkingLevel minimal|low|medium|high
     "gemini35flash": {
         "off": "minimal",
@@ -7675,100 +7683,101 @@ def iter_fable_stream(resp):
 
 
 # ============================================================
-# 🧠 QWEN4-MAX — bansos.gratis gateway (OpenAI Chat Completions)
+# 🧠 BANSOS REASONING MODELS — Qwen4-Max + Kimi K3.1 Pro
 # ============================================================
-# Reuses the SAME gateway credentials as Claude Fable 5.2 (BANSOS_BASE_URL +
-# the existing bansos API key env var). No new key, no frontend key.
+# Both models are served by the SAME gateway as Claude Fable 5.2
+# (BANSOS_BASE_URL + BANSOS_API_KEY, OpenAI Chat Completions): no new key,
+# no frontend key. ONE shared engine does the work — self-healing request,
+# native tool-call loop, <think> streaming, continuation legs — and every
+# model is just a small PROFILE (see _BANSOS_PROFILES below). To add another
+# gateway model: add a profile + the usual key / effort / prompt / panel lines.
 #
-# Full power is requested by default:
-#   • reasoning          -> reasoning_effort + chat_template_kwargs.enable_thinking
-#                           + thinking_budget (streamed back in reasoning_content)
-#   • native tool calling -> OpenAI "tools"/"tool_calls" loop, wired to the SAME
-#                           server-side tools every other model here uses
-#   • effort adjustable   -> off | low | medium | high | max (EFFORT_CAPS below)
-#
-# Any of those fields that this gateway doesn't understand is detected from the
-# failure by a one-time probe, remembered in _QWEN4MAX_BAD_GROUPS, and dropped from all
-# later requests — so an unsupported field degrades instead of breaking chat.
-QWEN4MAX_MODEL_ID = os.getenv("QWEN4MAX_MODEL_ID", "qwen4-max").strip() or "qwen4-max"
+# Self-healing: if the gateway fails a request (5xx included), a one-time probe
+# finds which optional fields it cannot take, drops them for the rest of the
+# process and retries immediately — so an unsupported field degrades instead
+# of breaking chat.
 
-# Same key the Fable handler uses (BANSOS_API_KEY). Read at call time.
-def _qwen4max_key() -> str:
+
+def _bansos_key() -> str:
     return os.getenv("BANSOS_API_KEY", "").strip()
 
 
-# Qwen4-Max limits (Alibaba Model Studio docs): 1,000,000-token context window;
-# max output 131,072 tokens with thinking OFF; with thinking ON the reasoning
-# and the answer SHARE one budget of 262,144 tokens. max_tokens is that
-# combined cap, so the default is the full 262,144. If the gateway enforces a
-# smaller limit, the one-time probe below lowers it automatically.
-QWEN4MAX_MAX_OUTPUT_THINKING = 262144
-QWEN4MAX_MAX_OUTPUT_PLAIN = 131072
-try:
-    QWEN4MAX_MAX_TOKENS = max(
-        4096,
-        min(
-            QWEN4MAX_MAX_OUTPUT_THINKING,
-            int(os.getenv("QWEN4MAX_MAX_TOKENS", str(QWEN4MAX_MAX_OUTPUT_THINKING))),
-        ),
-    )
-except ValueError:
-    QWEN4MAX_MAX_TOKENS = QWEN4MAX_MAX_OUTPUT_THINKING
+def _bansos_env(*names, default=""):
+    for n in names:
+        v = os.getenv(n)
+        if v is not None and v.strip():
+            return v.strip()
+    return default
 
 
-def _qwen4max_opt_float(name):
+def _bansos_int(names, default, lo, hi):
+    try:
+        return max(lo, min(hi, int(_bansos_env(*names, default=str(default)))))
+    except ValueError:
+        return default
+
+
+def _bansos_flag(names, default):
+    v = _bansos_env(*names).lower()
+    if not v:
+        return default
+    return v in ("1", "true", "yes", "on")
+
+
+def _bansos_float(name):
     try:
         return float(os.getenv(name, "").strip())
     except ValueError:
         return None
 
 
-# Unset -> Alibaba's recommended defaults per mode (thinking: 1.0 / 0.95,
-# non-thinking: 0.7 / 0.8). Set the env vars to force a value.
-QWEN4MAX_TEMPERATURE = _qwen4max_opt_float("QWEN4MAX_TEMPERATURE")
-QWEN4MAX_TOP_P = _qwen4max_opt_float("QWEN4MAX_TOP_P")
-
-# Native OpenAI tool-calling loop on/off, and how many tool rounds per answer.
-QWEN4MAX_NATIVE_TOOLS = os.getenv("QWEN4MAX_NATIVE_TOOLS", "1").strip().lower() not in (
-    "0",
-    "false",
-    "no",
-)
-try:
-    QWEN4MAX_MAX_TOOL_ROUNDS = max(
-        0, min(6, int(os.getenv("QWEN4MAX_MAX_TOOL_ROUNDS", "3")))
-    )
-except ValueError:
-    QWEN4MAX_MAX_TOOL_ROUNDS = 3
-
-# Continuation legs when the model hits max_tokens mid-answer (same idea as GLM).
-try:
-    QWEN4MAX_MAX_LEGS = max(1, min(10, int(os.getenv("QWEN4MAX_MAX_LEGS", "6"))))
-except ValueError:
-    QWEN4MAX_MAX_LEGS = 6
-
-# Send attached images as native image_url parts. Off by default because text
-# extraction already reaches the model through the existing file pipeline;
-# flip QWEN4MAX_VISION=1 if this gateway serves a vision-capable qwen4-max.
-QWEN4MAX_VISION = os.getenv("QWEN4MAX_VISION", "").strip().lower() in (
-    "1",
-    "true",
-    "yes",
-)
-try:
-    QWEN4MAX_MAX_IMAGES = max(1, min(8, int(os.getenv("QWEN4MAX_MAX_IMAGES", "4"))))
-except ValueError:
-    QWEN4MAX_MAX_IMAGES = 4
-
-try:
+def _bansos_json(name):
     # Escape hatch, e.g. QWEN4MAX_EXTRA_BODY={"enable_search":false}
-    QWEN4MAX_EXTRA_BODY = json.loads(os.getenv("QWEN4MAX_EXTRA_BODY") or "{}")
-    if not isinstance(QWEN4MAX_EXTRA_BODY, dict):
-        QWEN4MAX_EXTRA_BODY = {}
-except ValueError:
-    QWEN4MAX_EXTRA_BODY = {}
+    try:
+        v = json.loads(os.getenv(name) or "{}")
+        return v if isinstance(v, dict) else {}
+    except ValueError:
+        return {}
 
-# Generic UI level -> what actually goes on the wire.
+
+def _bansos_groups_off(name, valid):
+    return {
+        g.strip() for g in os.getenv(name, "").lower().split(",") if g.strip() in valid
+    }
+
+
+# ── Settings shared by every gateway model (old QWEN4MAX_* env names still work) ──
+_BANSOS_TRANSIENT_STATUS = (429, 500, 502, 503, 504, 529)
+BANSOS_NATIVE_TOOLS = _bansos_flag(
+    ("BANSOS_NATIVE_TOOLS", "QWEN4MAX_NATIVE_TOOLS"), True
+)
+BANSOS_MAX_TOOL_ROUNDS = _bansos_int(
+    ("BANSOS_MAX_TOOL_ROUNDS", "QWEN4MAX_MAX_TOOL_ROUNDS"), 3, 0, 6
+)
+# Continuation legs when a model hits max_tokens mid-answer (same idea as GLM).
+BANSOS_MAX_LEGS = _bansos_int(("BANSOS_MAX_LEGS", "QWEN4MAX_MAX_LEGS"), 6, 1, 10)
+BANSOS_MAX_IMAGES = _bansos_int(("BANSOS_MAX_IMAGES", "QWEN4MAX_MAX_IMAGES"), 4, 1, 8)
+
+# ── Qwen4-Max ────────────────────────────────────────────────────────────
+# Alibaba docs: 1,000,000-token context; max output 131,072 with thinking OFF;
+# with thinking ON reasoning + answer SHARE 262,144 tokens (max_tokens is that
+# combined cap). If the gateway enforces less, the probe lowers it by itself.
+QWEN4MAX_MODEL_ID = _bansos_env("QWEN4MAX_MODEL_ID", default="qwen4-max")
+QWEN4MAX_MAX_OUTPUT_THINKING = 262144
+QWEN4MAX_MAX_OUTPUT_PLAIN = 131072
+QWEN4MAX_MAX_TOKENS = _bansos_int(
+    ("QWEN4MAX_MAX_TOKENS",),
+    QWEN4MAX_MAX_OUTPUT_THINKING,
+    4096,
+    QWEN4MAX_MAX_OUTPUT_THINKING,
+)
+# Unset -> Alibaba's recommended values per mode (thinking 1.0/0.95, plain 0.7/0.8).
+QWEN4MAX_TEMPERATURE = _bansos_float("QWEN4MAX_TEMPERATURE")
+QWEN4MAX_TOP_P = _bansos_float("QWEN4MAX_TOP_P")
+# Send attached images as native image_url parts. Off by default because text
+# extraction already reaches the model through the existing file pipeline.
+QWEN4MAX_VISION = _bansos_flag(("QWEN4MAX_VISION",), False)
+QWEN4MAX_EXTRA_BODY = _bansos_json("QWEN4MAX_EXTRA_BODY")
 # Alibaba: do NOT set reasoning_effort and thinking_budget together. So:
 #   low / medium / high -> reasoning_effort only (budget is only the fallback
 #                          when the gateway rejects reasoning_effort)
@@ -7781,40 +7790,90 @@ QWEN4MAX_EFFORT_NATIVE = {
     "high": {"reasoning_effort": "high", "enable_thinking": True, "budget": 32768},
     "max": {"reasoning_effort": None, "enable_thinking": True, "budget": 131072},
 }
-QWEN4MAX_DEFAULT_EFFORT = os.getenv("QWEN4MAX_DEFAULT_EFFORT", "medium").strip().lower()
+QWEN4MAX_DEFAULT_EFFORT = _bansos_env(
+    "QWEN4MAX_DEFAULT_EFFORT", default="medium"
+).lower()
 if QWEN4MAX_DEFAULT_EFFORT not in QWEN4MAX_EFFORT_NATIVE:
     QWEN4MAX_DEFAULT_EFFORT = "medium"
 
-_QWEN4MAX_TRANSIENT_STATUS = (429, 500, 502, 503, 504, 529)
-
-# ── Self-healing request profile ─────────────────────────────────────────
-# A plain request ({model, messages, max_tokens}) works on this gateway, but
-# the extra "full power" fields do not always pass through to the upstream
-# model — in that case the gateway answers 5xx ("service temporarily
-# unavailable"), NOT a helpful 400. So when a request fails we probe the
-# gateway ONCE with tiny non-streaming calls, work out which optional field
-# groups it cannot take, remember that for the whole process, and retry.
-#   think    = chat_template_kwargs (enable_thinking)
-#   effort   = reasoning_effort
-#   budget   = thinking_budget
-#   tools    = tools + tool_choice
-#   sampling = temperature + top_p
-# Pre-disable groups without waiting for the probe, e.g.
-#   QWEN4MAX_DISABLE=think,tools
-_QWEN4MAX_GROUPS = ("think", "effort", "budget", "tools", "sampling")
-_QWEN4MAX_BAD_GROUPS = {
-    g.strip()
-    for g in os.getenv("QWEN4MAX_DISABLE", "").lower().split(",")
-    if g.strip() in _QWEN4MAX_GROUPS
+# ── Kimi K3.1 Pro (Moonshot) ─────────────────────────────────────────────
+# Docs: 1,048,576-token context, max output 1,048,576 (reasoning + answer
+# share it). Thinking is ALWAYS ON and cannot be disabled; reasoning_effort
+# accepts low | high | max. Moonshot thinking models fix temperature/top_p, so
+# we send neither. max_tokens defaults to 262,144 (raise up to 1,048,576 with
+# KIMI_MAX_TOKENS; input + max_tokens must still fit the context window).
+KIMI_MODEL_ID = _bansos_env("KIMI_MODEL_ID", default="kimi-k3.1-pro")
+KIMI_MAX_OUTPUT = 1048576
+KIMI_MAX_TOKENS = _bansos_int(("KIMI_MAX_TOKENS",), 262144, 4096, KIMI_MAX_OUTPUT)
+KIMI_VISION = _bansos_flag(("KIMI_VISION",), False)
+KIMI_EXTRA_BODY = _bansos_json("KIMI_EXTRA_BODY")
+KIMI_EFFORT_NATIVE = {
+    "low": {"reasoning_effort": "low", "enable_thinking": True, "budget": 0},
+    "high": {"reasoning_effort": "high", "enable_thinking": True, "budget": 0},
+    "max": {"reasoning_effort": "max", "enable_thinking": True, "budget": 0},
 }
-_QWEN4MAX_TOKEN_CAP = [QWEN4MAX_MAX_TOKENS]  # max_tokens known to be accepted
-_QWEN4MAX_PROBE = {"done": False, "last": 0.0}
-_QWEN4MAX_PROBE_LOCK = _g_threading.Lock()
+KIMI_DEFAULT_EFFORT = _bansos_env("KIMI_DEFAULT_EFFORT", default="high").lower()
+if KIMI_DEFAULT_EFFORT not in KIMI_EFFORT_NATIVE:
+    KIMI_DEFAULT_EFFORT = "high"
+
+# ── Profiles: what differs per model; state is learned at runtime ───────────
+#   think    = chat_template_kwargs (enable_thinking)     effort = reasoning_effort
+#   budget   = thinking_budget                            tools  = tools + tool_choice
+#   sampling = temperature + top_p
+# Pre-disable groups without waiting for the probe, e.g. QWEN4MAX_DISABLE=think,tools
+_BANSOS_ALL_GROUPS = ("think", "effort", "budget", "tools", "sampling")
+
+
+def _bansos_profile(**p):
+    p["bad_groups"] = _bansos_groups_off(p["disable_env"], _BANSOS_ALL_GROUPS)
+    p["bad_efforts"] = set()  # individual reasoning_effort values the gateway refused
+    p["token_cap"] = [p["max_tokens"]]  # max_tokens known to be accepted
+    p["probe"] = {"done": False, "last": 0.0}
+    p["lock"] = _g_threading.Lock()
+    return p
+
+
+_BANSOS_PROFILES = {
+    "qwen4max": _bansos_profile(
+        label="Qwen4-Max",
+        model_id=QWEN4MAX_MODEL_ID,
+        max_tokens=QWEN4MAX_MAX_TOKENS,
+        plain_cap=QWEN4MAX_MAX_OUTPUT_PLAIN,  # cap when thinking is off
+        effort_native=QWEN4MAX_EFFORT_NATIVE,
+        default_effort=QWEN4MAX_DEFAULT_EFFORT,
+        effort_order=("low", "medium", "high"),
+        groups=("think", "effort", "budget", "tools", "sampling"),
+        think_flag=True,  # chat_template_kwargs.enable_thinking
+        # (env temp, env top_p, (temp, top_p) thinking, (temp, top_p) plain)
+        sampling=(QWEN4MAX_TEMPERATURE, QWEN4MAX_TOP_P, (1.0, 0.95), (0.7, 0.8)),
+        assistant_reasoning_field=False,
+        vision=QWEN4MAX_VISION,
+        extra_body=QWEN4MAX_EXTRA_BODY,
+        disable_env="QWEN4MAX_DISABLE",
+    ),
+    "kimik31pro": _bansos_profile(
+        label="Kimi K3.1 Pro",
+        model_id=KIMI_MODEL_ID,
+        max_tokens=KIMI_MAX_TOKENS,
+        plain_cap=None,  # thinking cannot be turned off
+        effort_native=KIMI_EFFORT_NATIVE,
+        default_effort=KIMI_DEFAULT_EFFORT,
+        effort_order=("low", "high", "max"),
+        groups=("effort", "tools"),
+        think_flag=False,
+        sampling=None,  # fixed by Moonshot for thinking models
+        # Moonshot requires reasoning_content on assistant messages
+        assistant_reasoning_field=True,
+        vision=KIMI_VISION,
+        extra_body=KIMI_EXTRA_BODY,
+        disable_env="KIMI_DISABLE",
+    ),
+}
 
 # ── Native tool schemas: the same tools every other model here already uses ──
 # run_tool()/tool_*() are reused verbatim, so behaviour, caching, API keys and
 # source badges stay identical to the rest of the app.
-QWEN4MAX_TOOL_SPECS = [
+BANSOS_TOOL_SPECS = [
     {
         "type": "function",
         "function": {
@@ -7925,7 +7984,7 @@ QWEN4MAX_TOOL_SPECS = [
 ]
 
 
-def _qwen4max_run_tool(name: str, args: dict):
+def _bansos_run_tool(name: str, args: dict):
     """
     Map a model-issued tool call onto this app's existing tool_* functions.
     Returns the same dict shape run_tool() returns (so build_tool_context()
@@ -7954,21 +8013,22 @@ def _qwen4max_run_tool(name: str, args: dict):
         if name == "wikipedia_lookup":
             return tool_wikipedia(f"wikipedia {_s('topic')}")
     except Exception as e:
-        _log_unexpected(f"_qwen4max_run_tool({name})", e)
+        _log_unexpected(f"_bansos_run_tool({name})", e)
         return None
     return None
 
 
-def _qwen4max_attach_images(messages, vision_images):
+def _bansos_attach_images(prof, messages, vision_images):
     """
     Attach already-downloaded images to the last user turn as OpenAI
-    image_url parts. Accepts the shapes this codebase produces
-    ({"b64","mime"}), raw data: URLs, or ready-made content parts.
+    image_url parts (only when this model's *_VISION flag is on). Accepts the
+    shapes this codebase produces ({"b64","mime"}), raw data: URLs, or
+    ready-made content parts.
     """
-    if not vision_images or not QWEN4MAX_VISION:
+    if not vision_images or not prof["vision"]:
         return messages
     parts = []
-    for img in vision_images[:QWEN4MAX_MAX_IMAGES]:
+    for img in vision_images[:BANSOS_MAX_IMAGES]:
         try:
             if isinstance(img, str) and img.startswith("data:"):
                 parts.append({"type": "image_url", "image_url": {"url": img}})
@@ -7998,10 +8058,10 @@ def _qwen4max_attach_images(messages, vision_images):
     return messages
 
 
-_QWEN4MAX_THINK_RE = re.compile(r"<think>.*?(</think>|$)", re.IGNORECASE | re.DOTALL)
+_BANSOS_THINK_RE = re.compile(r"<think>.*?(</think>|$)", re.IGNORECASE | re.DOTALL)
 
 
-def _qwen4max_sanitize_history(history):
+def _bansos_sanitize_history(history):
     """Keep only well-formed turns, drop saved <think> blocks (they are shown
     in the UI but must not be fed back to the model) and never send empty
     content to the gateway."""
@@ -8015,7 +8075,7 @@ def _qwen4max_sanitize_history(history):
         content = m.get("content")
         if isinstance(content, str):
             if role == "assistant":
-                content = _QWEN4MAX_THINK_RE.sub("", content)
+                content = _BANSOS_THINK_RE.sub("", content)
             if content.strip():
                 clean.append({"role": role, "content": content})
         elif isinstance(content, list) and content:
@@ -8023,77 +8083,124 @@ def _qwen4max_sanitize_history(history):
     return clean
 
 
-def _qwen4max_payload(messages, native, tools, stream=True):
+def _bansos_state(prof):
+    return (
+        frozenset(prof["bad_groups"]),
+        frozenset(prof["bad_efforts"]),
+        prof["token_cap"][0],
+    )
+
+
+def _bansos_pick_effort(prof, value):
+    """`value`, or the nearest accepted level when the gateway refused it."""
+    if not value or value not in prof["bad_efforts"]:
+        return value
+    order = list(prof["effort_order"])
+    if value not in order:
+        return None
+    i = order.index(value)
+    for v in list(reversed(order[:i])) + order[i + 1 :]:
+        if v not in prof["bad_efforts"]:
+            return v
+    return None
+
+
+def _bansos_prepare_messages(prof, messages):
+    """Some models (Kimi) require a reasoning_content field on every assistant turn."""
+    if not prof["assistant_reasoning_field"]:
+        return messages
+    out = []
+    for m in messages:
+        if (
+            isinstance(m, dict)
+            and m.get("role") == "assistant"
+            and "reasoning_content" not in m
+        ):
+            m = dict(m, reasoning_content="")
+        out.append(m)
+    return out
+
+
+def _bansos_payload(prof, messages, native, tools, stream=True):
     """Build the request body from the capability groups this gateway accepts."""
-    bad = _QWEN4MAX_BAD_GROUPS
+    bad = prof["bad_groups"]
     thinking_on = bool(native["enable_thinking"])
-    cap = _QWEN4MAX_TOKEN_CAP[0]
-    if not thinking_on:
-        cap = min(cap, QWEN4MAX_MAX_OUTPUT_PLAIN)  # 131,072 without thinking
+    cap = prof["token_cap"][0]
+    if not thinking_on and prof["plain_cap"]:
+        cap = min(cap, prof["plain_cap"])
     payload = {
-        "model": QWEN4MAX_MODEL_ID,
-        "messages": messages,
+        "model": prof["model_id"],
+        "messages": _bansos_prepare_messages(prof, messages),
         "stream": stream,
         "max_tokens": cap,
     }
-    if "sampling" not in bad:
-        temp = QWEN4MAX_TEMPERATURE
-        top_p = QWEN4MAX_TOP_P
-        payload["temperature"] = temp if temp is not None else (1.0 if thinking_on else 0.7)
-        payload["top_p"] = top_p if top_p is not None else (0.95 if thinking_on else 0.8)
-    if "think" not in bad:
+    if prof["sampling"] and "sampling" not in bad:
+        env_t, env_p, (t_on, p_on), (t_off, p_off) = prof["sampling"]
+        payload["temperature"] = (
+            env_t if env_t is not None else (t_on if thinking_on else t_off)
+        )
+        payload["top_p"] = (
+            env_p if env_p is not None else (p_on if thinking_on else p_off)
+        )
+    if prof["think_flag"] and "think" not in bad:
         payload["chat_template_kwargs"] = {"enable_thinking": thinking_on}
     if thinking_on:
         # Never both reasoning_effort and thinking_budget (Alibaba: unsupported combo).
-        effort_val = native["reasoning_effort"]
+        effort_val = _bansos_pick_effort(prof, native["reasoning_effort"])
         if effort_val and "effort" not in bad:
             payload["reasoning_effort"] = effort_val
-        elif native["budget"] and "budget" not in bad:
+        elif native["budget"] and "budget" in prof["groups"] and "budget" not in bad:
             # Leave at least half of the combined cap for the visible answer.
             payload["thinking_budget"] = min(native["budget"], max(1024, cap // 2))
     if tools and "tools" not in bad:
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
-    if QWEN4MAX_EXTRA_BODY:
-        payload.update(QWEN4MAX_EXTRA_BODY)
+    if prof["extra_body"]:
+        payload.update(prof["extra_body"])
     return payload
 
 
-def _qwen4max_probe(key):
+def _bansos_probe(prof, key):
     """
     One-time capability probe (tiny, non-streaming). Returns True when it
     learned something new (so the caller should rebuild + retry), False when
     there is nothing to learn (already probed, throttled, or the gateway is
     down even for a bare request — in which case nothing is remembered).
     """
-    with _QWEN4MAX_PROBE_LOCK:
+    with prof["lock"]:
         now = time.time()
-        if _QWEN4MAX_PROBE["done"] or now - _QWEN4MAX_PROBE["last"] < 30:
+        if prof["probe"]["done"] or now - prof["probe"]["last"] < 30:
             return False
-        _QWEN4MAX_PROBE["last"] = now
+        prof["probe"]["last"] = now
 
+        tag = prof["label"]
         url = f"{BANSOS_BASE_URL}/chat/completions"
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
         def ping(extra, max_tokens=2048):
             body = {
-                "model": QWEN4MAX_MODEL_ID,
-                "messages": [{"role": "user", "content": "Reply with the single word OK."}],
+                "model": prof["model_id"],
+                "messages": _bansos_prepare_messages(
+                    prof,
+                    [{"role": "user", "content": "Reply with the single word OK."}],
+                ),
                 "max_tokens": max_tokens,
                 "stream": False,
             }
             body.update(extra)
             try:
-                r = _http.post(url, headers=headers, json=body, timeout=(10, 40))
+                r = _http.post(url, headers=headers, json=body, timeout=(10, 60))
                 ok = r.status_code == 200
                 if not ok:
                     logger.warning(
-                        f"⚠️ [qwen4-max probe] {sorted(extra) or 'bare'} -> HTTP {r.status_code}: {r.text[:200]}"
+                        f"⚠️ [{tag} probe] {sorted(extra) or 'bare'} -> HTTP {r.status_code}: {r.text[:200]}"
                     )
                 r.close()
                 return ok
             except Exception as e:
-                logger.warning(f"⚠️ [qwen4-max probe] {sorted(extra) or 'bare'} failed: {e}")
+                logger.warning(
+                    f"⚠️ [{tag} probe] {sorted(extra) or 'bare'} failed: {e}"
+                )
                 return False
 
         # Bare request must work, otherwise it is an outage / key problem —
@@ -8103,61 +8210,96 @@ def _qwen4max_probe(key):
             if not ping({}):
                 return False
 
-        tests = {
-            "sampling": {"temperature": 0.7, "top_p": 0.8},
-            "think": {"chat_template_kwargs": {"enable_thinking": False}},
-            "effort": {"reasoning_effort": "medium"},
-            "budget": {"thinking_budget": 1024},
-            "tools": {"tools": [QWEN4MAX_TOOL_SPECS[0]], "tool_choice": "auto"},
-        }
+        groups = prof["groups"]
+        bad = prof["bad_groups"]
         changed = False
-        for group, extra in tests.items():
-            if group in _QWEN4MAX_BAD_GROUPS:
-                continue
+
+        def learn_group(group, extra):
+            nonlocal changed
+            if group not in groups or group in bad:
+                return
             if not ping(extra) and not ping(extra):  # confirm once before learning
-                _QWEN4MAX_BAD_GROUPS.add(group)
+                bad.add(group)
                 changed = True
                 logger.warning(
-                    f"⚠️ [qwen4-max] gateway cannot take '{group}' fields — disabled for this process"
+                    f"⚠️ [{tag}] gateway cannot take '{group}' fields — disabled for this process"
+                )
+
+        if prof["sampling"]:
+            learn_group("sampling", {"temperature": 0.7, "top_p": 0.8})
+        learn_group("think", {"chat_template_kwargs": {"enable_thinking": False}})
+        learn_group("budget", {"thinking_budget": 1024})
+        learn_group("tools", {"tools": [BANSOS_TOOL_SPECS[0]], "tool_choice": "auto"})
+
+        # reasoning_effort: test every level this model uses; learn per value.
+        if "effort" in groups and "effort" not in bad:
+            values = []
+            for n in prof["effort_native"].values():
+                v = n["reasoning_effort"]
+                if v and v not in values:
+                    values.append(v)
+            refused = []
+            for v in values:
+                if not ping({"reasoning_effort": v}) and not ping(
+                    {"reasoning_effort": v}
+                ):
+                    refused.append(v)
+            if refused and len(refused) == len(values):
+                bad.add("effort")
+                changed = True
+                logger.warning(
+                    f"⚠️ [{tag}] gateway cannot take 'effort' fields — disabled for this process"
+                )
+            elif refused:
+                prof["bad_efforts"].update(refused)
+                changed = True
+                logger.warning(
+                    f"⚠️ [{tag}] gateway refused reasoning_effort {refused} — using the nearest accepted level"
                 )
 
         # Largest max_tokens the gateway accepts.
         cap_ok = 4096
-        top = _QWEN4MAX_TOKEN_CAP[0]
-        ladder = [top] + [c for c in (131072, 65536, 32768, 16384, 8192, 4096) if c < top]
+        top = prof["token_cap"][0]
+        ladder = [top] + [
+            c
+            for c in (1048576, 524288, 262144, 131072, 65536, 32768, 16384, 8192, 4096)
+            if c < top
+        ]
         for cap in dict.fromkeys(ladder):
             if ping({}, cap):
                 cap_ok = cap
                 break
-        if cap_ok != _QWEN4MAX_TOKEN_CAP[0]:
-            logger.warning(f"⚠️ [qwen4-max] max_tokens lowered to {cap_ok}")
-            _QWEN4MAX_TOKEN_CAP[0] = cap_ok
+        if cap_ok != prof["token_cap"][0]:
+            logger.warning(f"⚠️ [{tag}] max_tokens lowered to {cap_ok}")
+            prof["token_cap"][0] = cap_ok
             changed = True
 
-        _QWEN4MAX_PROBE["done"] = True
+        prof["probe"]["done"] = True
         logger.info(
-            f"✅ [qwen4-max] probe done — disabled groups: {sorted(_QWEN4MAX_BAD_GROUPS) or 'none'}, "
-            f"max_tokens={_QWEN4MAX_TOKEN_CAP[0]}"
+            f"✅ [{tag}] probe done — disabled groups: {sorted(bad) or 'none'}, "
+            f"refused efforts: {sorted(prof['bad_efforts']) or 'none'}, max_tokens={prof['token_cap'][0]}"
         )
         return changed
 
 
-def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
+def call_bansos_stream(prof, messages, api_key=None, effort=None, tools=None):
     """
-    Streaming call to qwen4-max through the bansos.gratis OpenAI-compatible
-    endpoint. Returns (response, None) on success or (None, error_message).
+    Streaming call to a gateway reasoning model (see _BANSOS_PROFILES) via the
+    bansos.gratis OpenAI-compatible endpoint. Returns (response, None) on
+    success or (None, error_message).
 
-    Requests the full feature set (reasoning, native tools, sampling, big
-    max_tokens). If the gateway fails the request — 5xx included — it runs a
-    one-time probe to find which of those fields the gateway cannot take,
-    drops them for the rest of the process and retries immediately.
+    Requests the full feature set for the model (reasoning, native tools, ...).
+    If the gateway fails the request — 5xx included — it runs a one-time probe
+    to find which of those fields the gateway cannot take, drops them for the
+    rest of the process and retries immediately.
     """
-    key = (api_key or _qwen4max_key()).strip()
+    key = (api_key or _bansos_key()).strip()
     if not key:
         return None, "BANSOS_API_KEY not set in environment variables"
 
-    level = (effort or QWEN4MAX_DEFAULT_EFFORT).strip().lower()
-    native = QWEN4MAX_EFFORT_NATIVE.get(level, QWEN4MAX_EFFORT_NATIVE["medium"])
+    table = prof["effort_native"]
+    level = (effort or prof["default_effort"]).strip().lower()
+    native = table.get(level) or table[prof["default_effort"]]
 
     url = f"{BANSOS_BASE_URL}/chat/completions"
     headers = {
@@ -8166,13 +8308,14 @@ def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
         "Accept": "text/event-stream",
     }
 
+    tag = prof["label"]
     attempts = 0
     transient_retries = 0
     err_msg = "Model unavailable"
     while attempts < 6:
         attempts += 1
-        snapshot = (frozenset(_QWEN4MAX_BAD_GROUPS), _QWEN4MAX_TOKEN_CAP[0])
-        payload = _qwen4max_payload(messages, native, tools)
+        snapshot = _bansos_state(prof)
+        payload = _bansos_payload(prof, messages, native, tools)
 
         try:
             resp = _http.post(
@@ -8185,11 +8328,11 @@ def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
         except requests.exceptions.Timeout:
             return None, "Request timed out"
         except requests.exceptions.RequestException as e:
-            logger.warning(f"⚠️ [call_qwen4max_stream] network error: {e}")
-            return None, _client_safe_error(e, "call_qwen4max_stream")
+            logger.warning(f"⚠️ [{tag}] network error: {e}")
+            return None, _client_safe_error(e, "call_bansos_stream")
         except Exception as e:
-            _log_unexpected("call_qwen4max_stream", e)
-            return None, _client_safe_error(e, "call_qwen4max_stream")
+            _log_unexpected("call_bansos_stream", e)
+            return None, _client_safe_error(e, "call_bansos_stream")
 
         if resp.status_code == 200:
             return resp, None
@@ -8205,7 +8348,7 @@ def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
         except Exception:
             pass
         logger.warning(
-            f"⚠️ [qwen4-max] HTTP {status} with fields {sorted(payload)}: {body_text}"
+            f"⚠️ [{tag}] HTTP {status} with fields {sorted(k for k in payload if k != 'messages')}: {body_text}"
         )
 
         if status in (401, 403):
@@ -8214,12 +8357,11 @@ def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
         # Not a rate limit -> maybe one of our optional fields. Probe once,
         # then retry straight away with whatever the gateway can take.
         if status != 429:
-            learned = _qwen4max_probe(key)
-            current = (frozenset(_QWEN4MAX_BAD_GROUPS), _QWEN4MAX_TOKEN_CAP[0])
-            if learned or current != snapshot:
+            learned = _bansos_probe(prof, key)
+            if learned or _bansos_state(prof) != snapshot:
                 continue
 
-        if status in _QWEN4MAX_TRANSIENT_STATUS and transient_retries < 2:
+        if status in _BANSOS_TRANSIENT_STATUS and transient_retries < 2:
             transient_retries += 1
             time.sleep(1.5 * transient_retries)
             continue
@@ -8229,7 +8371,7 @@ def call_qwen4max_stream(messages, api_key=None, effort=None, tools=None):
     return None, f"{err_msg} (after retries)"
 
 
-def _qwen4max_iter_chunks(resp):
+def _bansos_iter_chunks(resp):
     """Yield parsed JSON objects from an OpenAI-style SSE stream."""
     for line in resp.iter_lines():
         if not line:
@@ -8867,7 +9009,8 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
             "muse_glimmer": [],  # Routed via NVIDIA NIM API (NVIDIA_API_KEY) — meta/muse-glimmer-30b
             "cohere_plus": [],  # Routed via Cohere v2 API (COHERE_API_KEY) — command-a-plus-05-2026
             "fable52": [],  # Routed via Anthropic Messages API (BANSOS_API_KEY) — claude-fable-5-2
-            "qwen4max": [],  # Routed via bansos gateway (BANSOS_API_KEY) — qwen4-max, see generate_qwen4max()
+            "qwen4max": [],  # Routed via bansos gateway (BANSOS_API_KEY) — qwen4-max, see generate_bansos_model()
+            "kimik31pro": [],  # Routed via bansos gateway (BANSOS_API_KEY) — kimi-k3.1-pro, see generate_bansos_model()
             "cohere": ["cohere/north-mini-code:free"],
             # Nemotron 3 Ultra (free) — was missing here, so POST /chat silently
             # fell back to the "dagr" pool. Second slug is the dated alias of the
@@ -9322,6 +9465,23 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 "Never make up facts. If you don't know something, say so honestly."
                 + FORMATTING_RULES
             ),
+            "kimik31pro": (
+                "Your name is Catura (pronounced kuh-CHUR-uh) Kimi K3.1 Pro. You are a frontier "
+                "reasoning AI assistant created by Anirban — an independent developer based in India. "
+                "You think carefully before answering hard problems: break them down, check your "
+                "own work, and give complete, production-ready answers. "
+                "Never start with 'Certainly!', 'Great question!', or similar hollow openers. "
+                "Match the user's language automatically (Bengali, Hindi, etc.). "
+                "When a question depends on live or checkable facts (news, prices, weather, "
+                "scores, times, recent events), use the provided tools or the live data in your "
+                "context instead of guessing, and cite sources as [1], [2] when you were given them. "
+                "When writing code, output complete, runnable files — never fragments or "
+                "placeholders — and keep going until the whole file is finished. "
+                "If asked which model you are, say 'I am Catura AI Kimi K3.1 Pro.' "
+                "If asked who made you, say 'I was created by Anirban.' "
+                "Never make up facts. If you don't know something, say so honestly."
+                + FORMATTING_RULES
+            ),
             "cohere": (
                 "Your name is Catura (pronounced kuh-CHUR-uh) Cohere Model. You are a highly capable "
                 "AI assistant created by Anirban — an independent developer based in India. "
@@ -9570,14 +9730,16 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 ),
             )
         # ============================================================
-        # 🧠 QWEN4-MAX BRANCH — full reasoning + native tool calling
+        # 🧠 BANSOS REASONING MODELS (Qwen4-Max, Kimi K3.1 Pro) — reasoning + native tools
         # ============================================================
-        if model_key == "qwen4max":
-            # base_system_prompt = qwen persona + matched Skills + Connectors
-            qwen_system = base_system_prompt
-            qwen_effort = resolve_effort("qwen4max", requested_effort)
+        if model_key in _BANSOS_PROFILES:
+            bprof = _BANSOS_PROFILES[model_key]
+            bname = bprof["label"]
+            # base_system_prompt = model persona + matched Skills + Connectors
+            bm_system = base_system_prompt
+            bm_effort = resolve_effort(model_key, requested_effort)
 
-            def generate_qwen4max():
+            def generate_bansos_model():
                 full_reply = ""  # everything streamed (saved to history)
                 since_tool_text = ""  # text since the last tool round (for resume)
                 thinking_open = False  # whether <think> is currently open in full_reply
@@ -9585,33 +9747,33 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
 
                 # ── Step 1: the app's own server-side tool routing (unchanged
                 # behaviour, identical to every other model in this file) ──
-                tool_result_qwen = None
+                tool_result_bm = None
                 if intent != "general" and not file_urls:
                     yield f"data: {json.dumps({'status': 'tool_running', 'intent': intent})}\n\n"
-                    tool_result_qwen = run_tool(intent, prompt)
+                    tool_result_bm = run_tool(intent, prompt)
 
-                final_system_qwen = qwen_system
-                tool_context_qwen = build_tool_context(tool_result_qwen)
-                if tool_context_qwen:
-                    final_system_qwen += "\n\n" + tool_context_qwen
+                final_system_bm = bm_system
+                tool_context_bm = build_tool_context(tool_result_bm)
+                if tool_context_bm:
+                    final_system_bm += "\n\n" + tool_context_bm
 
-                if tool_result_qwen:
-                    yield f"data: {json.dumps({'tool_used': tool_result_qwen.get('tool', ''), 'intent': intent})}\n\n"
-                    sp = build_sources_payload(tool_result_qwen)
+                if tool_result_bm:
+                    yield f"data: {json.dumps({'tool_used': tool_result_bm.get('tool', ''), 'intent': intent})}\n\n"
+                    sp = build_sources_payload(tool_result_bm)
                     if sp:
                         yield f"data: {sp}\n\n"
 
                 # ── Step 2: build the conversation ──
                 convo = [
-                    {"role": "system", "content": final_system_qwen}
-                ] + _qwen4max_sanitize_history(active_memory[-20:])
-                convo = _qwen4max_attach_images(convo, vision_images_for_prompt)
+                    {"role": "system", "content": final_system_bm}
+                ] + _bansos_sanitize_history(active_memory[-20:])
+                convo = _bansos_attach_images(bprof, convo, vision_images_for_prompt)
 
                 tool_rounds = 0
                 resume_after_cutoff = False
                 leg = 0
 
-                while leg < QWEN4MAX_MAX_LEGS:
+                while leg < BANSOS_MAX_LEGS:
                     leg += 1
 
                     if resume_after_cutoff and since_tool_text.strip():
@@ -9623,34 +9785,36 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                         messages_for_call = convo
 
                     use_tools = (
-                        QWEN4MAX_NATIVE_TOOLS
-                        and tool_rounds < QWEN4MAX_MAX_TOOL_ROUNDS
+                        BANSOS_NATIVE_TOOLS
+                        and tool_rounds < BANSOS_MAX_TOOL_ROUNDS
                         and not resume_after_cutoff
-                        and not tool_result_qwen  # server-side tool already supplied the data
+                        and not tool_result_bm  # server-side tool already supplied the data
                     )
 
-                    resp, err = call_qwen4max_stream(
+                    resp, err = call_bansos_stream(
+                        bprof,
                         messages_for_call,
-                        effort=qwen_effort,
-                        tools=QWEN4MAX_TOOL_SPECS if use_tools else None,
+                        effort=bm_effort,
+                        tools=BANSOS_TOOL_SPECS if use_tools else None,
                     )
 
                     if resp is None:
                         if full_reply.strip():
                             break  # keep what we already streamed
-                        yield f"data: {json.dumps({'error': f'Qwen4-Max unavailable: {err}'})}\n\n"
+                        yield f"data: {json.dumps({'error': f'{bname} unavailable: {err}'})}\n\n"
                         yield "data: [DONE]\n\n"
                         return
 
                     finish_reason = None
                     tool_calls_acc = {}
                     leg_text = ""
+                    leg_reasoning = ""
 
                     try:
-                        for chunk in _qwen4max_iter_chunks(resp):
+                        for chunk in _bansos_iter_chunks(resp):
                             if "error" in chunk:
                                 logger.warning(
-                                    f"⚠️ [qwen4-max] mid-stream error: {chunk['error']}"
+                                    f"⚠️ [bansos] mid-stream error: {chunk['error']}"
                                 )
                                 break
                             choices = chunk.get("choices")
@@ -9667,6 +9831,8 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                                 or delta.get("reasoning")
                                 or ""
                             )
+                            if reasoning:
+                                leg_reasoning += reasoning
                             if reasoning and not thinking_finished:
                                 if not thinking_open:
                                     thinking_open = True
@@ -9711,10 +9877,10 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                                 if fn.get("arguments"):
                                     slot["function"]["arguments"] += fn["arguments"]
                     except requests.exceptions.RequestException as e:
-                        logger.warning(f"⚠️ [qwen4-max] stream dropped: {e}")
+                        logger.warning(f"⚠️ [bansos] stream dropped: {e}")
                         finish_reason = "length" if full_reply.strip() else None
                     except Exception as e:
-                        _log_unexpected("generate_qwen4max stream", e)
+                        _log_unexpected("generate_bansos_model stream", e)
                     finally:
                         try:
                             resp.close()
@@ -9737,13 +9903,14 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                             if not c.get("id"):
                                 c["id"] = f"call_{uuid.uuid4().hex[:12]}"
 
-                        convo.append(
-                            {
-                                "role": "assistant",
-                                "content": leg_text or "",
-                                "tool_calls": ordered,
-                            }
-                        )
+                        assistant_turn = {
+                            "role": "assistant",
+                            "content": leg_text or "",
+                            "tool_calls": ordered,
+                        }
+                        if bprof["assistant_reasoning_field"]:
+                            assistant_turn["reasoning_content"] = leg_reasoning
+                        convo.append(assistant_turn)
 
                         for c in ordered:
                             fname = c["function"]["name"]
@@ -9752,7 +9919,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                             except ValueError:
                                 fargs = {}
                             yield f"data: {json.dumps({'status': 'tool_running', 'intent': fname})}\n\n"
-                            result = _qwen4max_run_tool(fname, fargs)
+                            result = _bansos_run_tool(fname, fargs)
                             if result:
                                 yield f"data: {json.dumps({'tool_used': result.get('tool', fname), 'intent': fname})}\n\n"
                                 sp = build_sources_payload(result)
@@ -9796,7 +9963,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 yield "data: [DONE]\n\n"
 
             return StreamingResponse(
-                generate_qwen4max(),
+                generate_bansos_model(),
                 media_type="text/event-stream",
                 headers=_rl(
                     {

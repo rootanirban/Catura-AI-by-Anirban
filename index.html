@@ -143,8 +143,8 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="static/style.css?v=0.0.530" />
-    <link rel="stylesheet" href="/static/catura-fixes.css?v=0.0.530" />
+    <link rel="stylesheet" href="static/style.css?v=0.0.531" />
+    <link rel="stylesheet" href="/static/catura-fixes.css?v=0.0.531" />
     <!-- this is CSS linking section -->
 
     <link rel="manifest" href="/manifest.json" />
@@ -2006,6 +2006,20 @@
                 </div>
                 <div class="model-option-check">✓</div>
               </div>
+              <div
+                class="model-option"
+                data-model="kimik31pro"
+                data-name="Kimi K3.1 Pro"
+                onclick="selectModel('kimik31pro', 'Kimi K3.1 Pro', event)"
+              >
+                <div class="model-option-info">
+                  <div class="model-option-name">Kimi K3.1 Pro</div>
+                  <div class="model-option-desc">
+                    Always-on deep reasoning &amp; native tools · Kimi K3.1 Pro
+                  </div>
+                </div>
+                <div class="model-option-check">✓</div>
+              </div>
             </div>
 
             <button
@@ -2372,19 +2386,19 @@
     ></script>
 
     <!-- ✅ CACHE BUSTING - VERSION PARAMETER -->
-    <script src="static/firebase-config.js?v=0.0.530"></script>
-    <script src="static/live-sync.js?v=0.0.530"></script>
-    <script src="static/logic.js?v=0.0.530"></script>
-    <script src="static/home-ui.js?v=0.0.530"></script>
-    <script src="static/feedback.js?v=0.0.530"></script>
-    <script src="static/file-upload.js?v=0.0.530"></script>
-    <script src="/static/catura-fixes.js?v=0.0.530"></script>
+    <script src="static/firebase-config.js?v=0.0.531"></script>
+    <script src="static/live-sync.js?v=0.0.531"></script>
+    <script src="static/logic.js?v=0.0.531"></script>
+    <script src="static/home-ui.js?v=0.0.531"></script>
+    <script src="static/feedback.js?v=0.0.531"></script>
+    <script src="static/file-upload.js?v=0.0.531"></script>
+    <script src="/static/catura-fixes.js?v=0.0.531"></script>
 
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker
-            .register("/service-worker.js?v=0.0.530")
+            .register("/service-worker.js?v=0.0.531")
             .catch((err) =>
               console.warn("Service worker registration failed:", err),
             );

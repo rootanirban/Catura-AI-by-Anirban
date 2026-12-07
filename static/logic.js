@@ -7223,6 +7223,7 @@ const MODEL_ICONS = {
   cohere_plus: "Cohere.png",
   fable52: "claude.png",
   qwen4max: "qwen.png",
+  kimik31pro: "kimi.png",
   gemma: "google.png",
   gemma4: "google.png",
   glm: "GLM.png",
@@ -7314,7 +7315,7 @@ window.toggleModelSelector = function (e) {
         "gpt6_luna",
       ];
       const puterModelsList = ["claude_puter", "gpt5_puter", "gemini_puter"];
-      const specialModelsList = ["fable52", "qwen4max"];
+      const specialModelsList = ["fable52", "qwen4max", "kimik31pro"];
       if (moreModels.includes(selectedModel)) {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -7389,7 +7390,7 @@ window.toggleModelSelector = function (e) {
         "gpt6_luna",
       ];
       const puterModelsList = ["claude_puter", "gpt5_puter", "gemini_puter"];
-      const specialModelsList = ["fable52", "qwen4max"];
+      const specialModelsList = ["fable52", "qwen4max", "kimik31pro"];
       if (moreModels.includes(selectedModel)) {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -7765,6 +7766,12 @@ const EFFORT_CAPS = {
       high: "high",
       max: "max",
     },
+  },
+  // Kimi K3.1 Pro (bansos gateway): thinking is always on, so there is no "off".
+  // Keep keys in sync with EFFORT_CAPS.kimik31pro in main.py.
+  kimik31pro: {
+    default: "high",
+    levels: { low: "low", high: "high", max: "max" },
   },
   // Cohere Command A+: thinking {type, token_budget}. Values are the budget hint
   // shown next to the label (keep keys in sync with EFFORT_CAPS in main.py).
