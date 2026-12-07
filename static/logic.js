@@ -7224,6 +7224,7 @@ const MODEL_ICONS = {
   fable52: "claude.png",
   qwen4max: "qwen.png",
   kimik31pro: "kimi.png",
+  glm54: "GLM.png",
   gemma: "google.png",
   gemma4: "google.png",
   glm: "GLM.png",
@@ -7315,7 +7316,7 @@ window.toggleModelSelector = function (e) {
         "gpt6_luna",
       ];
       const puterModelsList = ["claude_puter", "gpt5_puter", "gemini_puter"];
-      const specialModelsList = ["fable52", "qwen4max", "kimik31pro"];
+      const specialModelsList = ["fable52", "qwen4max", "kimik31pro", "glm54"];
       if (moreModels.includes(selectedModel)) {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -7390,7 +7391,7 @@ window.toggleModelSelector = function (e) {
         "gpt6_luna",
       ];
       const puterModelsList = ["claude_puter", "gpt5_puter", "gemini_puter"];
-      const specialModelsList = ["fable52", "qwen4max", "kimik31pro"];
+      const specialModelsList = ["fable52", "qwen4max", "kimik31pro", "glm54"];
       if (moreModels.includes(selectedModel)) {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -7770,6 +7771,12 @@ const EFFORT_CAPS = {
   // Kimi K3.1 Pro (bansos gateway): thinking is always on, so there is no "off".
   // Keep keys in sync with EFFORT_CAPS.kimik31pro in main.py.
   kimik31pro: {
+    default: "high",
+    levels: { low: "low", high: "high", max: "max" },
+  },
+  // GLM-5.4 (bansos gateway): thinking is always on, so there is no "off".
+  // Keep keys in sync with EFFORT_CAPS.glm54 in main.py.
+  glm54: {
     default: "high",
     levels: { low: "low", high: "high", max: "max" },
   },

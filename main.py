@@ -1082,6 +1082,7 @@ _CHAT_MODEL_KEYS = frozenset(
         "gemini4hydrogen",
         "qwen4max",
         "kimik31pro",
+        "glm54",
     }
 )
 _MAX_FILE_URLS_PER_REQUEST = 10
@@ -5906,6 +5907,13 @@ EFFORT_CAPS = {
         "high": "high",
         "max": "max",
     },
+    # GLM-5.4 (bansos gateway): thinking is always on (no "off"); effort low | high | max.
+    # Keep in sync with EFFORT_CAPS.glm54 in logic.js.
+    "glm54": {
+        "low": "low",
+        "high": "high",
+        "max": "max",
+    },
     # Gemini 3.5 Flash-Lite: thinkingLevel minimal|low|medium|high
     "gemini35flash": {
         "off": "minimal",
@@ -7683,7 +7691,7 @@ def iter_fable_stream(resp):
 
 
 # ============================================================
-# 🧠 BANSOS REASONING MODELS — Qwen4-Max + Kimi K3.1 Pro
+# 🧠 BANSOS REASONING MODELS — Qwen4-Max + Kimi K3.1 Pro + GLM-5.4
 # ============================================================
 # Both models are served by the SAME gateway as Claude Fable 5.2
 # (BANSOS_BASE_URL + BANSOS_API_KEY, OpenAI Chat Completions): no new key,
@@ -7816,6 +7824,30 @@ KIMI_DEFAULT_EFFORT = _bansos_env("KIMI_DEFAULT_EFFORT", default="high").lower()
 if KIMI_DEFAULT_EFFORT not in KIMI_EFFORT_NATIVE:
     KIMI_DEFAULT_EFFORT = "high"
 
+# ── GLM-5.4 (Z.ai) ───────────────────────────────────────────────────────
+# Docs (Z.ai, Alibaba Model Studio): 1,048,576-token context; max output
+# 131,072 tokens (reasoning + answer share it; a few hosts allow 262,144, so
+# GLM54_MAX_TOKENS may go that high). Thinking is ALWAYS ON and cannot be
+# disabled; Z.ai maps effort to three real levels: low | high | max (medium ->
+# high, xhigh -> max; Z.ai's own default is max). Reasoning arrives in
+# reasoning_content and Z.ai recommends sending it back on tool-call turns
+# (interleaved thinking). Recommended sampling is temperature 1.0 / top_p 0.95.
+GLM54_MODEL_ID = _bansos_env("GLM54_MODEL_ID", default="glm-5.4")
+GLM54_MAX_OUTPUT = 262144
+GLM54_MAX_TOKENS = _bansos_int(("GLM54_MAX_TOKENS",), 131072, 4096, GLM54_MAX_OUTPUT)
+GLM54_TEMPERATURE = _bansos_float("GLM54_TEMPERATURE")
+GLM54_TOP_P = _bansos_float("GLM54_TOP_P")
+GLM54_VISION = _bansos_flag(("GLM54_VISION",), False)
+GLM54_EXTRA_BODY = _bansos_json("GLM54_EXTRA_BODY")
+GLM54_EFFORT_NATIVE = {
+    "low": {"reasoning_effort": "low", "enable_thinking": True, "budget": 0},
+    "high": {"reasoning_effort": "high", "enable_thinking": True, "budget": 0},
+    "max": {"reasoning_effort": "max", "enable_thinking": True, "budget": 0},
+}
+GLM54_DEFAULT_EFFORT = _bansos_env("GLM54_DEFAULT_EFFORT", default="high").lower()
+if GLM54_DEFAULT_EFFORT not in GLM54_EFFORT_NATIVE:
+    GLM54_DEFAULT_EFFORT = "high"
+
 # ── Profiles: what differs per model; state is learned at runtime ───────────
 #   think    = chat_template_kwargs (enable_thinking)     effort = reasoning_effort
 #   budget   = thinking_budget                            tools  = tools + tool_choice
@@ -7867,6 +7899,24 @@ _BANSOS_PROFILES = {
         vision=KIMI_VISION,
         extra_body=KIMI_EXTRA_BODY,
         disable_env="KIMI_DISABLE",
+    ),
+    "glm54": _bansos_profile(
+        label="GLM-5.4",
+        model_id=GLM54_MODEL_ID,
+        max_tokens=GLM54_MAX_TOKENS,
+        plain_cap=None,  # thinking cannot be turned off
+        effort_native=GLM54_EFFORT_NATIVE,
+        default_effort=GLM54_DEFAULT_EFFORT,
+        effort_order=("low", "high", "max"),
+        groups=("effort", "tools", "sampling"),
+        think_flag=False,
+        sampling=(GLM54_TEMPERATURE, GLM54_TOP_P, (1.0, 0.95), (1.0, 0.95)),
+        assistant_reasoning_field=False,
+        # Z.ai interleaved thinking: send reasoning_content back on tool-call turns
+        tool_turn_reasoning=True,
+        vision=GLM54_VISION,
+        extra_body=GLM54_EXTRA_BODY,
+        disable_env="GLM54_DISABLE",
     ),
 }
 
@@ -9011,6 +9061,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
             "fable52": [],  # Routed via Anthropic Messages API (BANSOS_API_KEY) — claude-fable-5-2
             "qwen4max": [],  # Routed via bansos gateway (BANSOS_API_KEY) — qwen4-max, see generate_bansos_model()
             "kimik31pro": [],  # Routed via bansos gateway (BANSOS_API_KEY) — kimi-k3.1-pro, see generate_bansos_model()
+            "glm54": [],  # Routed via bansos gateway (BANSOS_API_KEY) — glm-5.4, see generate_bansos_model()
             "cohere": ["cohere/north-mini-code:free"],
             # Nemotron 3 Ultra (free) — was missing here, so POST /chat silently
             # fell back to the "dagr" pool. Second slug is the dated alias of the
@@ -9482,6 +9533,23 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 "Never make up facts. If you don't know something, say so honestly."
                 + FORMATTING_RULES
             ),
+            "glm54": (
+                "Your name is Catura (pronounced kuh-CHUR-uh) GLM-5.4. You are a frontier "
+                "reasoning AI assistant created by Anirban — an independent developer based in India. "
+                "You are built for coding and agentic work: you think carefully before answering hard "
+                "problems, break them down, check your own work, and give complete, production-ready answers. "
+                "Never start with 'Certainly!', 'Great question!', or similar hollow openers. "
+                "Match the user's language automatically (Bengali, Hindi, etc.). "
+                "When a question depends on live or checkable facts (news, prices, weather, "
+                "scores, times, recent events), use the provided tools or the live data in your "
+                "context instead of guessing, and cite sources as [1], [2] when you were given them. "
+                "When writing code, output complete, runnable files — never fragments or "
+                "placeholders — and keep going until the whole file is finished. "
+                "If asked which model you are, say 'I am Catura AI GLM-5.4.' "
+                "If asked who made you, say 'I was created by Anirban.' "
+                "Never make up facts. If you don't know something, say so honestly."
+                + FORMATTING_RULES
+            ),
             "cohere": (
                 "Your name is Catura (pronounced kuh-CHUR-uh) Cohere Model. You are a highly capable "
                 "AI assistant created by Anirban — an independent developer based in India. "
@@ -9730,7 +9798,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 ),
             )
         # ============================================================
-        # 🧠 BANSOS REASONING MODELS (Qwen4-Max, Kimi K3.1 Pro) — reasoning + native tools
+        # 🧠 BANSOS REASONING MODELS (Qwen4-Max, Kimi K3.1 Pro, GLM-5.4) — reasoning + native tools
         # ============================================================
         if model_key in _BANSOS_PROFILES:
             bprof = _BANSOS_PROFILES[model_key]
@@ -9908,7 +9976,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                             "content": leg_text or "",
                             "tool_calls": ordered,
                         }
-                        if bprof["assistant_reasoning_field"]:
+                        if bprof["assistant_reasoning_field"] or bprof.get("tool_turn_reasoning"):
                             assistant_turn["reasoning_content"] = leg_reasoning
                         convo.append(assistant_turn)
 
