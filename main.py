@@ -7849,14 +7849,28 @@ if GLM54_DEFAULT_EFFORT not in GLM54_EFFORT_NATIVE:
     GLM54_DEFAULT_EFFORT = "high"
 
 # ── Profiles: what differs per model; state is learned at runtime ───────────
-#   think    = chat_template_kwargs (enable_thinking)     effort = reasoning_effort
+#   think    = chat_template_kwargs.enable_thinking (vLLM style)
+#   thinkflag= top-level enable_thinking (DashScope / Qwen style)
+#   thinkobj = thinking {"type": "enabled"} (Moonshot Kimi / Z.ai GLM style)
+#   effort   = reasoning_effort
 #   budget   = thinking_budget                            tools  = tools + tool_choice
 #   sampling = temperature + top_p
 # Pre-disable groups without waiting for the probe, e.g. QWEN4MAX_DISABLE=think,tools
-_BANSOS_ALL_GROUPS = ("think", "effort", "budget", "tools", "sampling")
+_BANSOS_ALL_GROUPS = (
+    "think",
+    "thinkflag",
+    "thinkobj",
+    "effort",
+    "budget",
+    "tools",
+    "sampling",
+)
 
 
 def _bansos_profile(**p):
+    p.setdefault("thinkflag", False)
+    p.setdefault("thinkobj", False)
+    p.setdefault("tool_turn_reasoning", False)
     p["bad_groups"] = _bansos_groups_off(p["disable_env"], _BANSOS_ALL_GROUPS)
     p["bad_efforts"] = set()  # individual reasoning_effort values the gateway refused
     p["token_cap"] = [p["max_tokens"]]  # max_tokens known to be accepted
@@ -7874,8 +7888,9 @@ _BANSOS_PROFILES = {
         effort_native=QWEN4MAX_EFFORT_NATIVE,
         default_effort=QWEN4MAX_DEFAULT_EFFORT,
         effort_order=("low", "medium", "high"),
-        groups=("think", "effort", "budget", "tools", "sampling"),
+        groups=("think", "thinkflag", "effort", "budget", "tools", "sampling"),
         think_flag=True,  # chat_template_kwargs.enable_thinking
+        thinkflag=True,  # top-level enable_thinking (DashScope)
         # (env temp, env top_p, (temp, top_p) thinking, (temp, top_p) plain)
         sampling=(QWEN4MAX_TEMPERATURE, QWEN4MAX_TOP_P, (1.0, 0.95), (0.7, 0.8)),
         assistant_reasoning_field=False,
@@ -7891,8 +7906,9 @@ _BANSOS_PROFILES = {
         effort_native=KIMI_EFFORT_NATIVE,
         default_effort=KIMI_DEFAULT_EFFORT,
         effort_order=("low", "high", "max"),
-        groups=("effort", "tools"),
+        groups=("effort", "thinkobj", "tools"),
         think_flag=False,
+        thinkobj=True,  # thinking {"type": "enabled"} (Moonshot)
         sampling=None,  # fixed by Moonshot for thinking models
         # Moonshot requires reasoning_content on assistant messages
         assistant_reasoning_field=True,
@@ -7908,8 +7924,9 @@ _BANSOS_PROFILES = {
         effort_native=GLM54_EFFORT_NATIVE,
         default_effort=GLM54_DEFAULT_EFFORT,
         effort_order=("low", "high", "max"),
-        groups=("effort", "tools", "sampling"),
+        groups=("effort", "thinkobj", "tools", "sampling"),
         think_flag=False,
+        thinkobj=True,  # thinking {"type": "enabled"} (Z.ai)
         sampling=(GLM54_TEMPERATURE, GLM54_TOP_P, (1.0, 0.95), (1.0, 0.95)),
         assistant_reasoning_field=False,
         # Z.ai interleaved thinking: send reasoning_content back on tool-call turns
@@ -8194,6 +8211,10 @@ def _bansos_payload(prof, messages, native, tools, stream=True):
         )
     if prof["think_flag"] and "think" not in bad:
         payload["chat_template_kwargs"] = {"enable_thinking": thinking_on}
+    if prof["thinkflag"] and "thinkflag" not in bad:
+        payload["enable_thinking"] = thinking_on
+    if prof["thinkobj"] and "thinkobj" not in bad:
+        payload["thinking"] = {"type": "enabled" if thinking_on else "disabled"}
     if thinking_on:
         # Never both reasoning_effort and thinking_budget (Alibaba: unsupported combo).
         effort_val = _bansos_pick_effort(prof, native["reasoning_effort"])
@@ -8278,6 +8299,8 @@ def _bansos_probe(prof, key):
         if prof["sampling"]:
             learn_group("sampling", {"temperature": 0.7, "top_p": 0.8})
         learn_group("think", {"chat_template_kwargs": {"enable_thinking": False}})
+        learn_group("thinkflag", {"enable_thinking": False})
+        learn_group("thinkobj", {"thinking": {"type": "enabled"}})
         learn_group("budget", {"thinking_budget": 1024})
         learn_group("tools", {"tools": [BANSOS_TOOL_SPECS[0]], "tool_choice": "auto"})
 
@@ -8385,6 +8408,7 @@ def call_bansos_stream(prof, messages, api_key=None, effort=None, tools=None):
             return None, _client_safe_error(e, "call_bansos_stream")
 
         if resp.status_code == 200:
+            resp._bansos_fields = sorted(k for k in payload if k != "messages")
             return resp, None
 
         status = resp.status_code
@@ -8421,8 +8445,165 @@ def call_bansos_stream(prof, messages, api_key=None, effort=None, tools=None):
     return None, f"{err_msg} (after retries)"
 
 
+_BANSOS_REASONING_KEYS = (
+    "reasoning_content",
+    "reasoning",
+    "thinking",
+    "reasoning_text",
+)
+_BANSOS_THINK_OPEN = ("<think>", "<thinking>")
+_BANSOS_THINK_CLOSE = ("</think>", "</thinking>")
+
+
+class _BansosThinkSplitter:
+    """
+    Some gateways send a model's reasoning INLINE as <think>…</think> at the
+    start of the answer instead of in a separate reasoning field. This splits a
+    streamed answer into ("thinking", text) / ("token", text) pieces. It only
+    splits when the reply BEGINS with a think tag (so an answer that merely
+    mentions the tag later is never touched) and copes with tags that are cut
+    across chunks.
+    """
+
+    def __init__(self):
+        self.mode = "detect"  # detect -> split | plain
+        self.inside = False
+        self.buf = ""
+
+    def _kind(self):
+        return "thinking" if self.inside else "token"
+
+    def feed(self, text):
+        if self.mode == "plain":
+            return [("token", text)] if text else []
+        self.buf += text
+        out = []
+        if self.mode == "detect":
+            probe = self.buf.lstrip()
+            if not probe:
+                return out
+            if any(
+                t.startswith(probe) and len(probe) < len(t) for t in _BANSOS_THINK_OPEN
+            ):
+                return out  # could still become "<think>" — wait for more
+            if probe.startswith(_BANSOS_THINK_OPEN):
+                self.mode = "split"
+                self.buf = probe
+            else:
+                self.mode = "plain"
+                out.append(("token", self.buf))
+                self.buf = ""
+                return out
+        while True:
+            tags = _BANSOS_THINK_CLOSE if self.inside else _BANSOS_THINK_OPEN
+            idx, tag = -1, None
+            for t in tags:
+                i = self.buf.find(t)
+                if i != -1 and (idx == -1 or i < idx):
+                    idx, tag = i, t
+            if idx != -1:
+                if idx:
+                    out.append((self._kind(), self.buf[:idx]))
+                self.buf = self.buf[idx + len(tag) :]
+                self.inside = not self.inside
+                continue
+            keep = 0  # hold back a possible half-received tag
+            for t in tags:
+                for n in range(min(len(t) - 1, len(self.buf)), 0, -1):
+                    if t.startswith(self.buf[-n:]):
+                        keep = max(keep, n)
+                        break
+            emit = self.buf[: len(self.buf) - keep] if keep else self.buf
+            if emit:
+                out.append((self._kind(), emit))
+            self.buf = self.buf[len(emit) :]
+            return out
+
+    def flush(self):
+        out = []
+        if self.buf:
+            out.append((self._kind() if self.mode == "split" else "token", self.buf))
+        self.buf = ""
+        return out
+
+
+def _bansos_delta_events(delta, splitter):
+    """One stream delta -> [("thinking"|"token", text), ...], whichever reasoning
+    format the gateway uses: reasoning_content / reasoning / thinking /
+    reasoning_details, reasoning parts inside a content array, or inline <think>."""
+    events = []
+    reasoning = ""
+    for key in _BANSOS_REASONING_KEYS:
+        v = delta.get(key)
+        if isinstance(v, str) and v:
+            reasoning = v
+            break
+        if isinstance(v, dict):
+            t = v.get("text") or v.get("content") or v.get("summary")
+            if isinstance(t, str) and t:
+                reasoning = t
+                break
+    if not reasoning:
+        details = delta.get("reasoning_details")
+        if isinstance(details, list):
+            for d in details:
+                if isinstance(d, dict):
+                    t = d.get("text") or d.get("summary") or d.get("content")
+                    if isinstance(t, str):
+                        reasoning += t
+    if reasoning:
+        events.append(("thinking", reasoning))
+    content = delta.get("content")
+    if isinstance(content, list):
+        texts = []
+        for p in content:
+            if not isinstance(p, dict):
+                continue
+            if p.get("type") in ("thinking", "reasoning", "reasoning_content"):
+                t = p.get("thinking") or p.get("reasoning") or p.get("text") or ""
+                if isinstance(t, str) and t:
+                    events.append(("thinking", t))
+            elif isinstance(p.get("text"), str):
+                texts.append(p["text"])
+        content = "".join(texts)
+    if isinstance(content, str) and content:
+        events.extend(splitter.feed(content))
+    return events
+
+
 def _bansos_iter_chunks(resp):
-    """Yield parsed JSON objects from an OpenAI-style SSE stream."""
+    """Yield parsed JSON objects from an OpenAI-style SSE stream. If the gateway
+    ignored stream=true and sent one plain JSON body, it is converted into the
+    same chunk shape so the rest of the code does not care."""
+    try:
+        ctype = (resp.headers.get("content-type") or "").lower()
+    except Exception:
+        ctype = ""
+    if "application/json" in ctype:
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        if isinstance(body, dict):
+            if body.get("error"):
+                yield {"error": body["error"]}
+                return
+            choices = []
+            for ch in body.get("choices") or []:
+                msg = dict(ch.get("message") or {})
+                if isinstance(msg.get("tool_calls"), list):
+                    msg["tool_calls"] = [
+                        dict(tc, index=i) for i, tc in enumerate(msg["tool_calls"])
+                    ]
+                choices.append(
+                    {
+                        "index": ch.get("index", 0),
+                        "delta": msg,
+                        "finish_reason": ch.get("finish_reason"),
+                    }
+                )
+            yield {"model": body.get("model"), "choices": choices}
+        return
     for line in resp.iter_lines():
         if not line:
             continue
@@ -8439,6 +8620,33 @@ def _bansos_iter_chunks(resp):
             yield json.loads(payload)
         except ValueError:
             continue
+
+
+def _bansos_log_leg(prof, resp, served, finish, think_chars, answer_chars, delta_keys):
+    """One diagnostics line per request: what the gateway really returned."""
+    tag = prof["label"]
+    logger.info(
+        f"🧠 [{tag}] leg done — served_model={served or '?'} finish={finish} "
+        f"reasoning_chars={think_chars} answer_chars={answer_chars} "
+        f"delta_keys={sorted(delta_keys)} sent_fields={getattr(resp, '_bansos_fields', None)}"
+    )
+    norm = lambda x: re.sub(r"[^a-z0-9]", "", str(x).lower())
+    if (
+        served
+        and norm(prof["model_id"]) not in norm(served)
+        and norm(served) not in norm(prof["model_id"])
+    ):
+        logger.warning(
+            f"⚠️ [{tag}] requested '{prof['model_id']}' but the gateway served '{served}' — "
+            "it is routing this id to a different model (answers will not match the selected model)"
+        )
+    if think_chars == 0 and answer_chars > 0 and prof.get("_nothink_warned", 0) < 3:
+        prof["_nothink_warned"] = prof.get("_nothink_warned", 0) + 1
+        logger.warning(
+            f"⚠️ [{tag}] the gateway returned NO reasoning for this request (answer-only stream). "
+            "Short/simple prompts may legitimately skip thinking; for a hard prompt this means the "
+            "gateway hides or disables reasoning — run gateway_think_test.py to see which fields it honours."
+        )
 
 
 # ============================================================
@@ -9840,6 +10048,38 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 tool_rounds = 0
                 resume_after_cutoff = False
                 leg = 0
+                leg_text = ""
+                leg_reasoning = ""
+                think_chars = 0
+                answer_chars = 0
+
+                def _consume(events):
+                    """Turn ("thinking"|"token", text) events into SSE + saved history."""
+                    nonlocal full_reply, since_tool_text, thinking_open, thinking_finished
+                    nonlocal leg_text, leg_reasoning, think_chars, answer_chars
+                    for kind, text in events:
+                        if not text:
+                            continue
+                        if kind == "thinking":
+                            leg_reasoning += text
+                            think_chars += len(text)
+                            if thinking_finished:
+                                continue
+                            if not thinking_open:
+                                thinking_open = True
+                                full_reply += "<think>"
+                            full_reply += text
+                            yield f"data: {json.dumps({'thinking_token': text}, ensure_ascii=False)}\n\n"
+                        else:
+                            if thinking_open:
+                                thinking_open = False
+                                full_reply += "</think>"
+                            thinking_finished = True
+                            answer_chars += len(text)
+                            full_reply += text
+                            leg_text += text
+                            since_tool_text += text
+                            yield f"data: {json.dumps({'token': text}, ensure_ascii=False)}\n\n"
 
                 while leg < BANSOS_MAX_LEGS:
                     leg += 1
@@ -9877,6 +10117,11 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                     tool_calls_acc = {}
                     leg_text = ""
                     leg_reasoning = ""
+                    think_chars = 0
+                    answer_chars = 0
+                    served_model = None
+                    delta_keys = set()
+                    splitter = _BansosThinkSplitter()
 
                     try:
                         for chunk in _bansos_iter_chunks(resp):
@@ -9885,6 +10130,8 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                                     f"⚠️ [bansos] mid-stream error: {chunk['error']}"
                                 )
                                 break
+                            if chunk.get("model"):
+                                served_model = chunk["model"]
                             choices = chunk.get("choices")
                             if not choices:
                                 continue
@@ -9892,39 +10139,10 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                             if choice.get("finish_reason"):
                                 finish_reason = choice["finish_reason"]
                             delta = choice.get("delta") or {}
+                            delta_keys.update(delta.keys())
 
-                            # ── thinking tokens ──
-                            reasoning = (
-                                delta.get("reasoning_content")
-                                or delta.get("reasoning")
-                                or ""
-                            )
-                            if reasoning:
-                                leg_reasoning += reasoning
-                            if reasoning and not thinking_finished:
-                                if not thinking_open:
-                                    thinking_open = True
-                                    full_reply += "<think>"
-                                full_reply += reasoning
-                                yield f"data: {json.dumps({'thinking_token': reasoning}, ensure_ascii=False)}\n\n"
-
-                            # ── answer tokens ──
-                            content = delta.get("content") or ""
-                            if isinstance(content, list):  # defensive: parts array
-                                content = "".join(
-                                    p.get("text", "")
-                                    for p in content
-                                    if isinstance(p, dict)
-                                )
-                            if content:
-                                if thinking_open:
-                                    thinking_open = False
-                                    thinking_finished = True
-                                    full_reply += "</think>"
-                                full_reply += content
-                                leg_text += content
-                                since_tool_text += content
-                                yield f"data: {json.dumps({'token': content}, ensure_ascii=False)}\n\n"
+                            # ── thinking + answer tokens (any reasoning format) ──
+                            yield from _consume(_bansos_delta_events(delta, splitter))
 
                             # ── tool call deltas ──
                             for tc in delta.get("tool_calls") or []:
@@ -9944,6 +10162,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                                     slot["function"]["name"] = fn["name"]
                                 if fn.get("arguments"):
                                     slot["function"]["arguments"] += fn["arguments"]
+                        yield from _consume(splitter.flush())
                     except requests.exceptions.RequestException as e:
                         logger.warning(f"⚠️ [bansos] stream dropped: {e}")
                         finish_reason = "length" if full_reply.strip() else None
@@ -9954,6 +10173,16 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                             resp.close()
                         except Exception:
                             pass
+
+                    _bansos_log_leg(
+                        bprof,
+                        resp,
+                        served_model,
+                        finish_reason,
+                        think_chars,
+                        answer_chars,
+                        delta_keys,
+                    )
 
                     # ── Tool round: run the calls, feed results back, loop ──
                     if tool_calls_acc:
@@ -10535,6 +10764,8 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 thinking_open = False  # tracks whether <think> is open in full_reply
                 got_answer = False
                 stop_info = {}
+                fb_think_chars = 0
+                fb_answer_chars = 0
 
                 tool_result_fb = None
                 if intent != "general" and not file_urls:
@@ -10588,12 +10819,14 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                 try:
                     for kind, value in iter_fable_stream(resp):
                         if kind == "thinking":
+                            fb_think_chars += len(value)
                             if not thinking_open:
                                 full_reply += "<think>"
                                 thinking_open = True
                             full_reply += value
                             yield f"data: {json.dumps({'thinking_token': value}, ensure_ascii=False)}\n\n"
                         elif kind == "token":
+                            fb_answer_chars += len(value)
                             if thinking_open:
                                 full_reply += "</think>"
                                 thinking_open = False
@@ -10617,6 +10850,18 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
 
                 if thinking_open:
                     full_reply += "</think>"
+
+                logger.info(
+                    f"🧠 [FABLE 5.2] done — protocol={getattr(resp, '_fable_protocol', 'openai')} "
+                    f"effort={effort_native} reasoning_chars={fb_think_chars} "
+                    f"answer_chars={fb_answer_chars} stop={stop_info.get('reason', '')}"
+                )
+                if fb_think_chars == 0 and fb_answer_chars > 0:
+                    logger.warning(
+                        "⚠️ [FABLE 5.2] the gateway returned NO thinking for this request. Adaptive "
+                        "thinking skips trivial prompts; for a hard prompt it means the gateway is "
+                        "not returning thinking blocks — run gateway_think_test.py."
+                    )
 
                 stop_reason = stop_info.get("reason", "")
                 if stop_reason == "refusal":
