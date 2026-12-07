@@ -9976,7 +9976,9 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                             "content": leg_text or "",
                             "tool_calls": ordered,
                         }
-                        if bprof["assistant_reasoning_field"] or bprof.get("tool_turn_reasoning"):
+                        if bprof["assistant_reasoning_field"] or bprof.get(
+                            "tool_turn_reasoning"
+                        ):
                             assistant_turn["reasoning_content"] = leg_reasoning
                         convo.append(assistant_turn)
 
