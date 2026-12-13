@@ -1241,163 +1241,368 @@ async function _renderConnectorsPanel() {
 }
 
 function _connectorActionButton(c) {
-  if (c.status === "connected") {
-    return `<button onclick="disconnectConnector('${c.id}', ${c._kind === "custom"})"
-            style="padding:6px 12px;background:rgba(16,163,127,0.12);border:1px solid rgba(16,163,127,0.3);border-radius:7px;color:#10a37f;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">Connected</button>`;
-  }
+  const ghost =
+    "padding:6px 10px;background:var(--bg-surface2,#242424);border:1px solid var(--border,#333);border-radius:7px;color:var(--text-primary,#e5e5e5);font-size:12px;cursor:pointer;";
+  const danger =
+    "padding:6px 10px;background:none;border:1px solid var(--border,#333);border-radius:7px;color:#e06c6c;font-size:12px;cursor:pointer;";
+  const green =
+    "padding:6px 12px;background:rgba(16,163,127,0.12);border:1px solid rgba(16,163,127,0.3);border-radius:7px;color:#10a37f;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;";
+  const connect =
+    "padding:6px 14px;background:var(--bg-surface2,#242424);border:1px solid var(--border,#333);border-radius:7px;color:var(--text-primary,#e5e5e5);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;";
+
   if (c._kind === "custom") {
+    if (c.status === "connected") {
+      const n = c.enabled_count ?? c.tool_count ?? 0;
+      return `<div style="display:flex;gap:6px;">
+            <button onclick="openMcpToolsModal('${c.id}')" title="Choose which tools Catura can use" style="${ghost}">Tools (${n})</button>
+            <button onclick="disconnectConnector('${c.id}', true)" style="${green}">Connected</button>
+        </div>`;
+    }
+    if (c.status === "error") {
+      return `<div style="display:flex;gap:6px;">
+            <button onclick="testCustomConnector('${c.id}')" title="Retry connection" style="${ghost}">Retry</button>
+            <button onclick="deleteConnector('${c.id}')" title="Remove" style="${danger}">Remove</button>
+        </div>`;
+    }
+    // needs_auth | not_connected → (re)enter the API token
     return `<div style="display:flex;gap:6px;">
-            <button onclick="testCustomConnector('${c.id}')" title="Retry connection"
-                style="padding:6px 10px;background:var(--bg-surface2,#242424);border:1px solid var(--border,#333);border-radius:7px;color:var(--text-primary,#e5e5e5);font-size:12px;cursor:pointer;">Retry</button>
-            <button onclick="deleteConnector('${c.id}')" title="Remove"
-                style="padding:6px 10px;background:none;border:1px solid var(--border,#333);border-radius:7px;color:#e06c6c;font-size:12px;cursor:pointer;">Remove</button>
+            <button onclick="openMcpTokenModal('${c.id}')" title="${c.status === "needs_auth" ? "The server rejected the saved token" : "Connect"}" style="${connect}">Connect</button>
+            <button onclick="deleteConnector('${c.id}')" title="Remove" style="${danger}">Remove</button>
         </div>`;
   }
-  return `<button onclick="connectBuiltinConnector('${c.provider}')"
-        style="padding:6px 14px;background:var(--bg-surface2,#242424);border:1px solid var(--border,#333);border-radius:7px;color:var(--text-primary,#e5e5e5);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">Connect</button>`;
+  if (c.status === "connected") {
+    return `<button onclick="disconnectConnector('${c.id}', false)" style="${green}">Connected</button>`;
+  }
+  return `<button onclick="connectBuiltinConnector('${c.provider}')" style="${connect}">Connect</button>`;
 }
 
-// ── "Add custom connector" popup (matches "Add custom connector" screenshot) ──
-window.openAddCustomConnector = function () {
-  const existing = document.getElementById("addConnectorModal");
-  if (existing) existing.remove();
+// ── Custom MCP connector — 3-step flow ──────────────────────────────────────
+//   Step 1  Name + Remote MCP server URL            → [Add]
+//   Step 2  API token (optional for public servers) → [Add]  (live MCP handshake)
+//   Step 3  Tools the server exposes, with checkboxes → [Submit]
+// Also reused for "Connect" (re-enter token → step 2) and "Tools" (step 3).
+window._mcpFlow = null;
 
-  const modal = document.createElement("div");
+function _mcpNewFlow(patch) {
+  window._mcpFlow = Object.assign(
+    {
+      step: 1,
+      name: "",
+      url: "",
+      token: "",
+      connectorId: null,
+      isDraft: false,
+      reconnect: false,
+      tools: [],
+      enabled: new Set(),
+      busy: false,
+      error: "",
+    },
+    patch || {},
+  );
+}
+
+const _MCP_INPUT_CSS =
+  "width:100%;background:#161616;border:1px solid #2a2a2a;border-radius:8px;padding:10px 12px;color:#e5e5e5;font-size:13px;outline:none;box-sizing:border-box;";
+const _MCP_LABEL_CSS =
+  "display:block;font-size:12px;color:var(--text-muted,#999);margin-bottom:5px;";
+const _MCP_HINT_CSS =
+  "margin:4px 0 14px;font-size:11px;color:var(--text-muted,#777);line-height:1.5;";
+const _MCP_GHOST_BTN =
+  "padding:9px 16px;background:none;border:1px solid var(--border,#333);border-radius:8px;color:var(--text-primary,#e5e5e5);font-size:13px;cursor:pointer;";
+const _MCP_PRIMARY_BTN =
+  "padding:9px 18px;background:#10a37f;border:none;border-radius:8px;color:#fff;font-size:13px;font-weight:600;cursor:pointer;";
+
+function _mcpShell() {
+  let modal = document.getElementById("addConnectorModal");
+  if (modal) return modal;
+  modal = document.createElement("div");
   modal.id = "addConnectorModal";
   modal.style.cssText =
     "position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;";
   modal.innerHTML = `
-        <div style="position:absolute;inset:0;background:rgba(0,0,0,0.7);" onclick="document.getElementById('addConnectorModal').remove()"></div>
-        <div style="position:relative;background:var(--bg-modal,#1a1a1a);border:1px solid var(--border,#2a2a2a);border-radius:14px;padding:24px;width:min(480px,92vw);z-index:1;">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-                <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary,#e5e5e5);">Add custom connector</h3>
-                <button onclick="document.getElementById('addConnectorModal').remove()" style="background:none;border:none;cursor:pointer;color:var(--text-muted,#888);font-size:18px;">✕</button>
-            </div>
-            <p style="margin:0 0 18px;font-size:12.5px;color:var(--text-muted,#888);line-height:1.5;">Connect Catura to your data and tools using the Model Context Protocol (MCP).</p>
-
-            <label style="display:block;font-size:12px;color:var(--text-muted,#999);margin-bottom:5px;">Name</label>
-            <input id="connName" type="text" placeholder="Name"
-                style="width:100%;background:#161616;border:1px solid #2a2a2a;border-radius:8px;padding:10px 12px;color:#e5e5e5;font-size:13px;outline:none;box-sizing:border-box;margin-bottom:4px;">
-            <p style="margin:0 0 14px;font-size:11px;color:var(--text-muted,#777);">Shown in the connectors list.</p>
-
-            <label style="display:block;font-size:12px;color:var(--text-muted,#999);margin-bottom:5px;">Remote MCP server URL</label>
-            <input id="connUrl" type="text" placeholder="https://mcp.example.com/mcp"
-                style="width:100%;background:#161616;border:1px solid #2a2a2a;border-radius:8px;padding:10px 12px;color:#e5e5e5;font-size:13px;outline:none;box-sizing:border-box;margin-bottom:4px;">
-            <p style="margin:0 0 14px;font-size:11px;color:var(--text-muted,#777);">The HTTPS address where the server accepts MCP requests, e.g. https://mcp.example.com/mcp.</p>
-
-            <div onclick="_toggleConnectorAdvanced()" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-bottom:10px;">
-                <svg id="connAdvArrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted,#888)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .15s;"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                <span style="font-size:12.5px;color:var(--text-muted,#999);">Advanced settings</span>
-            </div>
-            <div id="connAdvancedFields">
-                <input id="connClientId" type="text" placeholder="OAuth Client ID (optional)"
-                    style="width:100%;background:#161616;border:1px solid #2a2a2a;border-radius:8px;padding:10px 12px;color:#e5e5e5;font-size:13px;outline:none;box-sizing:border-box;margin-bottom:10px;">
-                <input id="connClientSecret" type="password" placeholder="OAuth Client Secret (optional)"
-                    style="width:100%;background:#161616;border:1px solid #2a2a2a;border-radius:8px;padding:10px 12px;color:#e5e5e5;font-size:13px;outline:none;box-sizing:border-box;margin-bottom:14px;">
-            </div>
-
-            <p style="margin:0 0 16px;font-size:11.5px;color:var(--text-muted,#777);line-height:1.5;">Only use connectors from developers you trust. Catura does not control which tools developers make available and cannot verify that they will work as intended.</p>
-
-            <p id="connAddStatus" style="margin:0 0 12px;font-size:12px;min-height:14px;"></p>
-
-            <div style="display:flex;justify-content:flex-end;gap:10px;">
-                <button onclick="document.getElementById('addConnectorModal').remove()"
-                    style="padding:9px 16px;background:none;border:1px solid var(--border,#333);border-radius:8px;color:var(--text-primary,#e5e5e5);font-size:13px;cursor:pointer;">Cancel</button>
-                <button id="connAddBtn" onclick="submitCustomConnector()"
-                    style="padding:9px 18px;background:#10a37f;border:none;border-radius:8px;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">Add</button>
-            </div>
-        </div>`;
+        <div style="position:absolute;inset:0;background:rgba(0,0,0,0.7);" onclick="_mcpClose()"></div>
+        <div id="mcpCard" style="position:relative;background:var(--bg-modal,#1a1a1a);border:1px solid var(--border,#2a2a2a);border-radius:14px;padding:24px;width:min(480px,92vw);max-height:88vh;overflow:auto;z-index:1;"></div>`;
   document.body.appendChild(modal);
-  document.getElementById("connName")?.focus();
+  return modal;
+}
+
+function _mcpRender() {
+  const f = window._mcpFlow;
+  if (!f) return;
+  _mcpShell();
+  const card = document.getElementById("mcpCard");
+  if (!card) return;
+
+  const head = (title, sub) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary,#e5e5e5);">${title}</h3>
+            <button onclick="_mcpClose()" style="background:none;border:none;cursor:pointer;color:var(--text-muted,#888);font-size:18px;">✕</button>
+        </div>
+        <p style="margin:0 0 18px;font-size:12.5px;color:var(--text-muted,#888);line-height:1.5;">${sub}</p>`;
+  const err = `<p id="mcpErr" style="margin:0 0 12px;font-size:12px;min-height:14px;color:#e06c6c;">${escapeHtml(f.error || "")}</p>`;
+  const busyLabel = (idle, busy) => (f.busy ? busy : idle);
+  const dis = f.busy ? "disabled" : "";
+
+  if (f.step === 1) {
+    card.innerHTML = `
+            ${head("Add custom connector", "Connect Catura to your data and tools using the Model Context Protocol (MCP).")}
+            <label style="${_MCP_LABEL_CSS}">Name</label>
+            <input id="mcpName" type="text" placeholder="Name" value="${escapeHtml(f.name)}" oninput="_mcpFlow.name=this.value" style="${_MCP_INPUT_CSS}">
+            <p style="${_MCP_HINT_CSS}">Shown in the connectors list.</p>
+            <label style="${_MCP_LABEL_CSS}">Remote MCP server URL</label>
+            <input id="mcpUrl" type="text" placeholder="https://mcp.example.com/mcp" value="${escapeHtml(f.url)}" oninput="_mcpFlow.url=this.value" style="${_MCP_INPUT_CSS}">
+            <p style="${_MCP_HINT_CSS}">The HTTPS address where the server accepts MCP requests, e.g. https://mcp.example.com/mcp.</p>
+            <p style="margin:0 0 14px;font-size:11.5px;color:var(--text-muted,#777);line-height:1.5;">Only use connectors from developers you trust. Catura does not control which tools developers make available and cannot verify that they will work as intended.</p>
+            ${err}
+            <div style="display:flex;justify-content:flex-end;gap:10px;">
+                <button onclick="_mcpClose()" style="${_MCP_GHOST_BTN}">Cancel</button>
+                <button onclick="_mcpStep1Next()" style="${_MCP_PRIMARY_BTN}">Add</button>
+            </div>`;
+    document.getElementById("mcpName")?.focus();
+  } else if (f.step === 2) {
+    card.innerHTML = `
+            ${head("API token", `Enter the API token for <b>${escapeHtml(f.name)}</b>. It is stored encrypted and only sent to this server.`)}
+            <label style="${_MCP_LABEL_CSS}">API token</label>
+            <input id="mcpToken" type="password" autocomplete="off" placeholder="Paste your API token" value="${escapeHtml(f.token)}" oninput="_mcpFlow.token=this.value" onkeydown="if(event.key==='Enter')_mcpSubmitToken()" style="${_MCP_INPUT_CSS}">
+            <p style="${_MCP_HINT_CSS}">${f.reconnect ? "Leave empty to reuse the saved token." : "Leave empty if this server doesn't need a token."}</p>
+            ${err}
+            <div style="display:flex;justify-content:flex-end;gap:10px;">
+                ${f.reconnect ? "" : `<button onclick="_mcpBack()" ${dis} style="${_MCP_GHOST_BTN}">Back</button>`}
+                <button onclick="_mcpClose()" ${dis} style="${_MCP_GHOST_BTN}">Cancel</button>
+                <button onclick="_mcpSubmitToken()" ${dis} style="${_MCP_PRIMARY_BTN}${f.busy ? "opacity:.7;" : ""}">${busyLabel(f.reconnect ? "Connect" : "Add", "Connecting…")}</button>
+            </div>`;
+    document.getElementById("mcpToken")?.focus();
+  } else {
+    const rows = f.tools
+      .map(
+        (t, i) => `
+            <label style="display:flex;align-items:flex-start;gap:10px;padding:9px 10px;border:1px solid var(--border-subtle,#242424);border-radius:8px;cursor:pointer;">
+                <input type="checkbox" ${f.enabled.has(t.name) ? "checked" : ""} onchange="_mcpToggleTool(${i}, this.checked)" style="margin-top:2px;accent-color:#10a37f;flex-shrink:0;">
+                <span style="min-width:0;">
+                    <span style="display:block;font-size:13px;font-weight:500;color:var(--text-primary,#e5e5e5);word-break:break-word;">${escapeHtml(t.name)}</span>
+                    ${t.description ? `<span style="display:block;font-size:11.5px;color:var(--text-muted,#888);line-height:1.45;margin-top:2px;word-break:break-word;">${escapeHtml(t.description)}</span>` : ""}
+                </span>
+            </label>`,
+      )
+      .join("");
+    card.innerHTML = `
+            ${head("Select tools", `<b>${escapeHtml(f.name)}</b> exposes ${f.tools.length} tool${f.tools.length === 1 ? "" : "s"}. Tick the ones Catura may use.`)}
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                <span id="mcpCount" style="font-size:12px;color:var(--text-muted,#888);"></span>
+                <button onclick="_mcpToggleAll()" style="background:none;border:none;color:#10a37f;font-size:12px;font-weight:600;cursor:pointer;">Select all / none</button>
+            </div>
+            <div id="mcpToolList" style="display:flex;flex-direction:column;gap:6px;max-height:min(340px,48vh);overflow-y:auto;margin-bottom:14px;padding-right:2px;">${rows}</div>
+            ${err}
+            <div style="display:flex;justify-content:flex-end;gap:10px;">
+                <button onclick="_mcpClose()" ${dis} style="${_MCP_GHOST_BTN}">Cancel</button>
+                <button id="mcpSubmitBtn" onclick="_mcpFinalize()" ${dis} style="${_MCP_PRIMARY_BTN}">${busyLabel("Submit", "Saving…")}</button>
+            </div>`;
+    _mcpUpdateCount();
+  }
+}
+
+function _mcpUpdateCount() {
+  const f = window._mcpFlow;
+  const c = document.getElementById("mcpCount");
+  if (c && f) c.textContent = `${f.enabled.size} of ${f.tools.length} selected`;
+  const b = document.getElementById("mcpSubmitBtn");
+  if (b && f) {
+    const none = f.enabled.size === 0;
+    b.disabled = none || f.busy;
+    b.style.opacity = none || f.busy ? "0.5" : "1";
+  }
+}
+
+window._mcpToggleTool = function (i, checked) {
+  const f = window._mcpFlow;
+  const t = f && f.tools[i];
+  if (!t) return;
+  if (checked) f.enabled.add(t.name);
+  else f.enabled.delete(t.name);
+  _mcpUpdateCount();
 };
 
-window._toggleConnectorAdvanced = function () {
-  const fields = document.getElementById("connAdvancedFields");
-  const arrow = document.getElementById("connAdvArrow");
-  if (!fields) return;
-  const hidden = fields.style.display === "none";
-  fields.style.display = hidden ? "block" : "none";
-  if (arrow) arrow.style.transform = hidden ? "rotate(0deg)" : "rotate(-90deg)";
+window._mcpToggleAll = function () {
+  const f = window._mcpFlow;
+  if (!f) return;
+  const all = f.enabled.size !== f.tools.length;
+  f.enabled = new Set(all ? f.tools.map((t) => t.name) : []);
+  document
+    .querySelectorAll("#mcpToolList input[type=checkbox]")
+    .forEach((cb) => (cb.checked = all));
+  _mcpUpdateCount();
 };
 
-window.submitCustomConnector = async function () {
-  const name = document.getElementById("connName")?.value.trim();
-  const url = document.getElementById("connUrl")?.value.trim();
-  const clientId = document.getElementById("connClientId")?.value.trim();
-  const clientSecret = document
-    .getElementById("connClientSecret")
-    ?.value.trim();
-  const status = document.getElementById("connAddStatus");
-  const btn = document.getElementById("connAddBtn");
+window._mcpSetError = function (msg) {
+  const f = window._mcpFlow;
+  if (f) f.error = msg || "";
+  const el = document.getElementById("mcpErr");
+  if (el) el.textContent = msg || "";
+};
 
-  if (!name) {
-    if (status) {
-      status.style.color = "#e06c6c";
-      status.textContent = "Name is required.";
-    }
-    return;
-  }
-  if (!url || !/^https:\/\//i.test(url)) {
-    if (status) {
-      status.style.color = "#e06c6c";
-      status.textContent = "Enter a valid https:// MCP server URL.";
-    }
-    return;
-  }
+window._mcpStep1Next = function () {
+  const f = window._mcpFlow;
+  if (!f) return;
+  const name = (f.name || "").trim();
+  const url = (f.url || "").trim();
+  if (!name) return _mcpSetError("Name is required.");
+  if (!/^https:\/\/[^\s/]+/i.test(url))
+    return _mcpSetError("Enter a valid https:// MCP server URL.");
+  f.name = name;
+  f.url = url;
+  f.error = "";
+  f.step = 2;
+  _mcpRender();
+};
 
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = "Connecting…";
-  }
-  if (status) {
-    status.style.color = "#888";
-    status.textContent = "Connecting to MCP server…";
-  }
+window._mcpBack = function () {
+  const f = window._mcpFlow;
+  if (!f || f.busy || f.reconnect) return;
+  f.step = 1;
+  f.error = "";
+  _mcpRender();
+};
 
+window._mcpSubmitToken = async function () {
+  const f = window._mcpFlow;
+  if (!f || f.busy) return;
+  f.busy = true;
+  f.error = "";
+  _mcpRender();
   try {
     const headers = await _authHeaders({ "Content-Type": "application/json" });
-    if (!headers) {
-      if (status) {
-        status.style.color = "#e06c6c";
-        status.textContent = "Please log in again.";
-      }
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "Add";
-      }
-      return;
+    if (!headers) throw new Error("auth");
+    const body = f.connectorId
+      ? { connector_id: f.connectorId, api_token: f.token || null }
+      : { name: f.name, mcp_url: f.url, api_token: f.token || null };
+    const resp = await fetch("/api/connectors/mcp/discover", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+    const data = await resp.json();
+    f.busy = false;
+    if (!data.ok) {
+      f.error = data.error || "Could not connect.";
+      return _mcpRender();
     }
-    const resp = await fetch("/api/connectors/custom/add", {
+    f.connectorId = data.connector_id;
+    f.isDraft = !!data.is_draft;
+    f.tools = data.tools || [];
+    f.enabled = new Set(data.enabled || []);
+    f.step = 3;
+    f.token = ""; // never keep the token in the page longer than needed
+    _mcpRender();
+  } catch (e) {
+    f.busy = false;
+    f.error = "Network error while connecting.";
+    _mcpRender();
+  }
+};
+
+window._mcpFinalize = async function () {
+  const f = window._mcpFlow;
+  if (!f || f.busy || f.enabled.size === 0) return;
+  f.busy = true;
+  _mcpRender();
+  try {
+    const headers = await _authHeaders({ "Content-Type": "application/json" });
+    if (!headers) throw new Error("auth");
+    const resp = await fetch("/api/connectors/mcp/finalize", {
       method: "POST",
       headers,
       body: JSON.stringify({
-        name,
-        mcp_url: url,
-        oauth_client_id: clientId || null,
-        oauth_client_secret: clientSecret || null,
+        connector_id: f.connectorId,
+        enabled_tools: [...f.enabled],
       }),
     });
     const data = await resp.json();
-    if (data.ok) {
-      showToast(`✓ ${name} connected`);
-      document.getElementById("addConnectorModal")?.remove();
-      await _renderConnectorsPanel();
-    } else {
-      if (status) {
-        status.style.color = "#e06c6c";
-        status.textContent = data.error || "Could not connect.";
-      }
+    f.busy = false;
+    if (!data.ok) {
+      f.error = data.error || "Could not save.";
+      return _mcpRender();
     }
+    f.isDraft = false; // saved — closing must not delete it
+    const n = f.enabled.size;
+    showToast(`✓ ${f.name} connected — ${n} tool${n === 1 ? "" : "s"} enabled`);
+    _mcpClose();
+    await _renderConnectorsPanel();
   } catch (e) {
-    if (status) {
-      status.style.color = "#e06c6c";
-      status.textContent = "Network error while connecting.";
-    }
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = "Add";
-    }
+    f.busy = false;
+    f.error = "Network error while saving.";
+    _mcpRender();
+  }
+};
+
+window._mcpClose = function () {
+  const f = window._mcpFlow;
+  // Abandoned before Submit → remove the half-created draft (best effort).
+  if (f && f.isDraft && f.connectorId) {
+    const id = f.connectorId;
+    _authHeaders()
+      .then((h) =>
+        h
+          ? fetch(`/api/connectors/delete?id=${encodeURIComponent(id)}`, {
+              method: "DELETE",
+              headers: h,
+            })
+          : null,
+      )
+      .catch(() => {});
+  }
+  window._mcpFlow = null;
+  document.getElementById("addConnectorModal")?.remove();
+};
+
+window.openAddCustomConnector = function () {
+  document.getElementById("addConnectorModal")?.remove();
+  _mcpNewFlow({ step: 1 });
+  _mcpRender();
+};
+
+// "Connect" on a custom connector that needs a (new) API token — also what the
+// chat's "Connect <name>" chip opens.
+window.openMcpTokenModal = async function (connectorId) {
+  if (!currentUser) return showToast("Please log in first");
+  const { custom } = await _fetchConnectors(true);
+  const c = custom.find((x) => x.id === connectorId);
+  if (!c) return showToast("❌ Connector not found");
+  document.getElementById("addConnectorModal")?.remove();
+  _mcpNewFlow({
+    step: 2,
+    name: c.name,
+    url: c.mcp_url,
+    connectorId: c.id,
+    reconnect: true,
+  });
+  _mcpRender();
+};
+
+// "Tools" on a connected custom connector — change which tools are enabled.
+window.openMcpToolsModal = async function (connectorId) {
+  try {
+    const headers = await _authHeaders();
+    if (!headers) return showToast("❌ Please log in again");
+    const resp = await fetch(
+      `/api/connectors/mcp/tools?id=${encodeURIComponent(connectorId)}`,
+      { headers },
+    );
+    const data = await resp.json();
+    if (!data.ok)
+      return showToast(`❌ ${data.error || "Could not load tools"}`);
+    document.getElementById("addConnectorModal")?.remove();
+    _mcpNewFlow({
+      step: 3,
+      name: data.name,
+      connectorId: data.connector_id,
+      tools: data.tools || [],
+      enabled: new Set(data.enabled || []),
+      reconnect: true,
+    });
+    _mcpRender();
+  } catch (e) {
+    showToast("❌ Could not load tools");
   }
 };
 
@@ -5989,6 +6194,8 @@ document.addEventListener("DOMContentLoaded", async function () {
         (sources) => {
           pendingSources = sources;
         },
+        // onMcp: "Tool calling MCP server" rows + connect chips
+        createMcpEventHandler(chatbox, thinking),
       );
 
       // ── Reset streaming state ────────────────────────────────────────
@@ -6736,6 +6943,71 @@ async function performWebSearch(query) {
   }
 }
 
+// ── MCP tool-call rows in the chat ──────────────────────────────────────────
+// Backend streams `{"mcp": {...}}` events:
+//   start         → "Tool calling MCP server — <name> · <tool> (running…)"
+//   done          → same row flips to "(completed)" or "(failed: …)"
+//   needs_connect → clickable "Connect <name>" chip (opens the token modal for
+//                   custom MCP servers, or the OAuth popup for built-ins)
+function createMcpEventHandler(chatbox, thinking) {
+  let box = null;
+  const rows = new Map();
+  const seenChips = new Set();
+
+  const ensureBox = () => {
+    if (box && box.isConnected) return box;
+    box = document.createElement("div");
+    box.className = "mcp-calls";
+    if (thinking && thinking.parentNode === chatbox) thinking.after(box);
+    else chatbox.appendChild(box);
+    return box;
+  };
+
+  return (ev) => {
+    if (!ev || typeof ev !== "object") return;
+
+    if (ev.event === "start") {
+      const el = document.createElement("div");
+      el.className = "mcp-call running";
+      el.innerHTML = `
+                <span class="mcp-call-icon"><span class="mcp-spinner"></span></span>
+                <span class="mcp-call-text">Tool calling MCP server — <b>${escapeHtml(ev.connector || "MCP")}</b> · <code>${escapeHtml(ev.tool || "")}</code> <span class="mcp-call-state">(running…)</span></span>`;
+      ensureBox().appendChild(el);
+      rows.set(ev.id, el);
+      const lbl = thinking && thinking.querySelector(".thinking-label");
+      if (lbl)
+        lbl.innerHTML = `<span class="think-icon"></span>🔌 Calling MCP server…`;
+    } else if (ev.event === "done") {
+      const el = rows.get(ev.id);
+      if (!el) return;
+      const secs =
+        typeof ev.ms === "number" ? ` · ${(ev.ms / 1000).toFixed(1)}s` : "";
+      el.classList.remove("running");
+      el.classList.add(ev.ok ? "done" : "failed");
+      el.querySelector(".mcp-call-icon").textContent = ev.ok ? "✓" : "✕";
+      el.querySelector(".mcp-call-state").textContent = ev.ok
+        ? `(completed${secs})`
+        : `(failed${ev.error ? ": " + String(ev.error).slice(0, 80) : ""})`;
+    } else if (ev.event === "needs_connect") {
+      const key = `${ev.kind}:${ev.connector_id || ev.provider}`;
+      if (seenChips.has(key)) return;
+      seenChips.add(key);
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "mcp-connect-chip";
+      chip.innerHTML = `<span>🔌</span><span><b>${escapeHtml(ev.name || "Connector")}</b> isn't connected — click to connect</span>`;
+      chip.addEventListener("click", async () => {
+        if (ev.kind === "builtin") await connectBuiltinConnector(ev.provider);
+        else await openMcpTokenModal(ev.connector_id);
+        chip.classList.add("opened");
+        chip.querySelector("span:last-child").innerHTML =
+          `Finish connecting <b>${escapeHtml(ev.name || "")}</b>, then send your message again`;
+      });
+      ensureBox().appendChild(chip);
+    }
+  };
+}
+
 // ── streamWordsWithTools — word-queue streaming animator (ChatGPT/Claude style) ──
 async function streamWordsWithTools(
   botMsgInitial,
@@ -6747,6 +7019,7 @@ async function streamWordsWithTools(
   onFirstToken,
   onToolRunning,
   onSources,
+  onMcp,
 ) {
   // Stable id prefix for this message's code artifacts — kept constant across
   // every re-render tick (the whole message HTML gets rebuilt each tick), so
@@ -6970,6 +7243,10 @@ async function streamWordsWithTools(
         try {
           const data = JSON.parse(payload);
 
+          if (data.mcp !== undefined) {
+            if (typeof onMcp === "function") onMcp(data.mcp);
+            continue;
+          }
           if (data.tool_used !== undefined) {
             if (typeof onToolUsed === "function") onToolUsed(data.tool_used);
             continue;

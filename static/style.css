@@ -12941,3 +12941,136 @@ body[data-mode="chat"] .model-selector-wrap,
 body[data-mode="chat"] .model-dropdown {
   display: none !important;
 }
+
+/* ============================
+   MCP TOOL CALLS — status rows + "connect" chip in chat
+============================ */
+.mcp-calls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0 10px;
+  max-width: 100%;
+}
+.mcp-call {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 12px;
+  max-width: 100%;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  color: var(--text-secondary, #b5b5b5);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.mcp-call-icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.mcp-call-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcp-call-text b {
+  color: var(--text-primary, #e5e5e5);
+  font-weight: 600;
+}
+.mcp-call-text code {
+  font-size: 0.95em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+}
+.mcp-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(16, 163, 127, 0.25);
+  border-top-color: #10a37f;
+  animation: mcpSpin 0.8s linear infinite;
+}
+@keyframes mcpSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.mcp-call.running .mcp-call-state {
+  color: #10a37f;
+}
+.mcp-call.done {
+  border-color: rgba(16, 163, 127, 0.28);
+}
+.mcp-call.done .mcp-call-icon,
+.mcp-call.done .mcp-call-state {
+  color: #10a37f;
+}
+.mcp-call.failed {
+  border-color: rgba(224, 108, 108, 0.35);
+}
+.mcp-call.failed .mcp-call-icon,
+.mcp-call.failed .mcp-call-state {
+  color: #e06c6c;
+}
+
+.mcp-connect-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  max-width: 100%;
+  border-radius: 20px;
+  font-size: 0.78rem;
+  cursor: pointer;
+  color: #e8b45a;
+  background: rgba(232, 180, 90, 0.09);
+  border: 1px solid rgba(232, 180, 90, 0.35);
+  transition: background 0.15s ease;
+}
+.mcp-connect-chip:hover {
+  background: rgba(232, 180, 90, 0.17);
+}
+.mcp-connect-chip b {
+  font-weight: 600;
+}
+.mcp-connect-chip.opened {
+  color: var(--text-muted, #999);
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="light"] .mcp-call {
+  background: rgba(0, 0, 0, 0.03);
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #4a4f5a;
+}
+[data-theme="light"] .mcp-call-text b {
+  color: #0f1117;
+}
+[data-theme="light"] .mcp-call-text code {
+  background: rgba(0, 0, 0, 0.06);
+}
+[data-theme="light"] .mcp-call.done .mcp-call-icon,
+[data-theme="light"] .mcp-call.done .mcp-call-state,
+[data-theme="light"] .mcp-call.running .mcp-call-state {
+  color: #0a8a64;
+}
+[data-theme="light"] .mcp-connect-chip {
+  color: #94640a;
+  background: rgba(200, 140, 30, 0.1);
+  border-color: rgba(200, 140, 30, 0.4);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcp-spinner {
+    animation-duration: 2s;
+  }
+}
