@@ -7288,10 +7288,15 @@ async function streamWordsWithTools(
               thinkingEl = null;
             }
             const { botMsg: bm } = getOrCreateWrapper();
-            if (!fullReply.trim() && bm)
+            // Thinking text alone is not an answer: without this, an error that
+            // arrived after only <think> tokens left a blank bubble.
+            const answerOnly = fullReply
+              .replace(/<think>[\s\S]*?(<\/think>|$)/g, "")
+              .trim();
+            if (!answerOnly && bm)
               bm.innerHTML = `<p style="color:#e06c6c">⚠️ ${escapeHtml(String(data.error))}</p>`;
             streamDone = true;
-            return fullReply || "";
+            return answerOnly ? fullReply : "";
           }
           if (data.thinking_token) {
             // Remove search skeleton the moment real content arrives
