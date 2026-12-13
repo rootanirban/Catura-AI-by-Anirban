@@ -1960,7 +1960,7 @@ window.openSidebarTo = function (section) {
 // ============================
 
 // ============================
-// �� QUERY COMPLEXITY DETECTOR
+//    QUERY COMPLEXITY DETECTOR
 // ============================
 function isHeavyQuery(text) {
   const lower = text.toLowerCase().trim();
@@ -6130,6 +6130,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         throw new Error("Not authenticated — please sign in again.");
       }
 
+      window._lastInteractionId = null; // self-improve: id arrives at end of stream
       const res = await fetch("/chat", {
         method: "POST",
         headers: {
@@ -6147,6 +6148,8 @@ document.addEventListener("DOMContentLoaded", async function () {
           web_results: webResults,
           web_search_enabled: ghostChatEnabled ? false : webSearchEnabled,
           ghost_mode: ghostChatEnabled,
+          // Self-improve: reuse the existing privacy consent toggle; never in ghost mode
+          learning_opt_in: !ghostChatEnabled && !!getPrivacyPrefs().training,
           ghost_history: ghostChatEnabled ? ghostMemory.slice(0, -1) : [],
           user_memories: memoryEnabled && !ghostChatEnabled ? userMemories : [],
         }),
@@ -7245,6 +7248,10 @@ async function streamWordsWithTools(
 
           if (data.mcp !== undefined) {
             if (typeof onMcp === "function") onMcp(data.mcp);
+            continue;
+          }
+          if (data.interaction_id !== undefined) {
+            window._lastInteractionId = data.interaction_id; // self-improve Step 3
             continue;
           }
           if (data.tool_used !== undefined) {
@@ -10789,6 +10796,22 @@ window.trackFeedback = function (score, userMessage, assistantResponse) {
     assistantResponse,
     feedbackScore: score,
   });
+  // Self-improve Step 3: attach the rating to the exact logged answer (no-op if none logged)
+  const _iid = window._lastInteractionId;
+  if (_iid) {
+    _authHeaders({ "Content-Type": "application/json" })
+      .then(
+        (h) =>
+          h &&
+          fetch("/api/si/feedback", {
+            method: "POST",
+            headers: h,
+            body: JSON.stringify({ interaction_id: _iid, score }),
+            keepalive: true,
+          }),
+      )
+      .catch(() => {});
+  }
 };
 window.trackRegenerate = () => trackAnalyticsEvent("regenerate_clicked");
 window.trackCopyResponse = () => trackAnalyticsEvent("response_copied");

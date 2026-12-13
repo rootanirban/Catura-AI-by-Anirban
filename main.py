@@ -21,6 +21,7 @@ import io
 from PIL import Image
 from duckduckgo_search import DDGS
 from wiki import search_wikipedia
+import self_improve as si  # self-improving loop (logging, lessons, skills)
 import logging
 
 # ── Centralized logging ────────────────────────────────────────────────────
@@ -4013,6 +4014,28 @@ async def collect_feedback(request: Request, auth: dict = Depends(require_auth))
         return JSONResponse({"ok": True})
     except Exception as e:
         _log_unexpected("Feedback collect", e)
+        return JSONResponse({"ok": False}, status_code=200)
+
+
+# ── Self-improve Step 3: thumbs tied to the exact answer ─────────────────────
+@app.post("/api/si/feedback")
+@limiter.limit("30/minute")
+async def si_feedback(request: Request, auth: dict = Depends(require_auth)):
+    """Rate ONE logged answer (+1 / -1 / 0). Only the owner of the row can rate it."""
+    try:
+        b = await request.json()
+        if not isinstance(b, dict):
+            return JSONResponse({"ok": False}, status_code=200)
+        score = int(b.get("score", 0))
+        iid = str(b.get("interaction_id", ""))[:64]
+        if not iid:
+            return JSONResponse({"ok": False}, status_code=200)
+        ok = await _db(si.record_feedback, _supabase_admin, auth["user_id"], iid, score)
+        return JSONResponse({"ok": bool(ok)}, status_code=200)
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False}, status_code=200)
+    except Exception as e:
+        _log_unexpected("SI feedback", e)
         return JSONResponse({"ok": False}, status_code=200)
 
 
@@ -10676,13 +10699,29 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
             _mcp_history = _mcp_history[:-1]  # the router gets the prompt separately
 
         def _with_mcp(inner):
-            return mcp_stream_wrapper(
-                inner,
-                mcp_holder,
-                auth["user_id"],
-                prompt,
-                _mcp_history,
-                not file_urls,
+            # Self-improve Step 2: si.tee() passes every chunk through unchanged and,
+            # only for opted-in non-ghost users, saves the finished turn to the
+            # `interactions` table in a background thread. It never breaks a chat.
+            return si.tee(
+                mcp_stream_wrapper(
+                    inner,
+                    mcp_holder,
+                    auth["user_id"],
+                    prompt,
+                    _mcp_history,
+                    not file_urls,
+                ),
+                {
+                    "enabled": bool(body.get("learning_opt_in")) and not ghost_mode,
+                    "user_id": auth["user_id"],
+                    "session_id": session_id,
+                    "model": model_key,
+                    "intent": intent,
+                    "prompt": prompt,
+                    "skills": [s.get("name") for s in matched_skills],
+                },
+                _supabase_admin,
+                _sanitize,  # existing PII sanitiser
             )
 
         # ─────────────────────────────────────────────────────────────────────
