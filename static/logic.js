@@ -3357,7 +3357,9 @@ function createBotWrapper() {
   actionsRow.innerHTML = `
         <button class="bot-copy-btn" onclick="copyBotAnswer(this)" title="Copy">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-        </button>`;
+        </button>
+        <button class="bot-copy-btn bot-rate-btn" data-rate="1" onclick="rateBotAnswer(this, 1)" title="Good answer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg></button>
+        <button class="bot-copy-btn bot-rate-btn" data-rate="-1" onclick="rateBotAnswer(this, -1)" title="Bad answer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg></button>`;
 
   // Per-response disclaimer — mobile only, always moves to latest response
   const isMobileDisclaimer = window.innerWidth <= 768;
@@ -7252,6 +7254,10 @@ async function streamWordsWithTools(
           }
           if (data.interaction_id !== undefined) {
             window._lastInteractionId = data.interaction_id; // self-improve Step 3
+            const _siRows = document.querySelectorAll(".bot-actions");
+            if (_siRows.length)
+              _siRows[_siRows.length - 1].dataset.interactionId =
+                data.interaction_id; // reveals this answer's 👍/👎 buttons
             continue;
           }
           if (data.tool_used !== undefined) {
@@ -10788,7 +10794,12 @@ document.addEventListener("visibilitychange", () => {
 
 // ── Quality signals ────────────────────────────────────────────
 // Call these from existing thumbs up/down and other interaction handlers
-window.trackFeedback = function (score, userMessage, assistantResponse) {
+window.trackFeedback = function (
+  score,
+  userMessage,
+  assistantResponse,
+  interactionId,
+) {
   // score: 1 = thumbs up, -1 = thumbs down
   trackAnalyticsEvent("feedback", { score });
   submitTrainingConversation({
@@ -10797,22 +10808,52 @@ window.trackFeedback = function (score, userMessage, assistantResponse) {
     feedbackScore: score,
   });
   // Self-improve Step 3: attach the rating to the exact logged answer (no-op if none logged)
-  const _iid = window._lastInteractionId;
-  if (_iid) {
-    _authHeaders({ "Content-Type": "application/json" })
-      .then(
-        (h) =>
-          h &&
-          fetch("/api/si/feedback", {
-            method: "POST",
-            headers: h,
-            body: JSON.stringify({ interaction_id: _iid, score }),
-            keepalive: true,
-          }),
-      )
-      .catch(() => {});
-  }
+  _siSendFeedback(interactionId || window._lastInteractionId, score);
 };
+
+function _siSendFeedback(interactionId, score) {
+  if (!interactionId) return;
+  _authHeaders({ "Content-Type": "application/json" })
+    .then(
+      (h) =>
+        h &&
+        fetch("/api/si/feedback", {
+          method: "POST",
+          headers: h,
+          body: JSON.stringify({ interaction_id: interactionId, score }),
+          keepalive: true,
+        }),
+    )
+    .catch(() => {});
+}
+
+// ============================
+// 👍👎 RATE BOT ANSWER (self-improve Step 3)
+// ============================
+// eslint-disable-next-line no-unused-vars -- called from inline onclick in generated HTML
+function rateBotAnswer(btn, score) {
+  const row = btn.closest(".bot-actions");
+  const iid = row && row.dataset.interactionId;
+  if (!iid) return; // answer was not logged (ghost mode / opted out / old chat)
+  const next = Number(row.dataset.rating || 0) === score ? 0 : score; // click again = undo
+  row.dataset.rating = String(next);
+  row.querySelectorAll(".bot-rate-btn").forEach((b) => {
+    b.classList.toggle("rated", Number(b.dataset.rate) === next);
+  });
+  const wrapper = btn.closest(".bot-msg-wrapper");
+  const answer = wrapper ? wrapper.dataset.raw || "" : "";
+  const prev = wrapper ? wrapper.previousElementSibling : null;
+  const userEl =
+    prev && prev.classList.contains("user-msg-wrapper")
+      ? prev.querySelector(".message.user")
+      : null;
+  if (next !== 0) {
+    trackFeedback(next, userEl ? userEl.innerText : "", answer, iid);
+    showToast("Thanks for your feedback");
+  } else {
+    _siSendFeedback(iid, 0);
+  }
+}
 window.trackRegenerate = () => trackAnalyticsEvent("regenerate_clicked");
 window.trackCopyResponse = () => trackAnalyticsEvent("response_copied");
 window.trackResponseTime = (ms) =>
