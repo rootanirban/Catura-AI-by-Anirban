@@ -53,14 +53,120 @@ def _clean(text, limit: int) -> str:
     return _FAKE_TAG.sub("[tag removed]", s)[:limit]
 
 
+_STOP = frozenset(
+    "the user users and for with that this are you your have has was were its will can not but "
+    "from they them their what when how who why which about into than then also just more some "
+    "any all our out use using been being does did doing his her she him".split()
+)
+
+
 def _words(s: str) -> set:
-    return {w for w in re.findall(r"[a-z0-9]+", s.lower()) if len(w) > 2}
+    return {
+        w for w in re.findall(r"[a-z0-9]+", s.lower()) if len(w) > 2 and w not in _STOP
+    }
 
 
 def similar(a: str, b: str) -> float:
     """Jaccard word overlap, 0..1. Used for de-duplicating lessons."""
     wa, wb = _words(a), _words(b)
     return len(wa & wb) / len(wa | wb) if wa and wb else 0.0
+
+
+def select_memories(memories: list[str], prompt: str, k: int = 15) -> list[str]:
+    """
+    Step 4b — RETRIEVE, don't dump. If a user has <= k memories, return all of them.
+    Otherwise keep the k most useful: facts sharing words with the prompt first, then
+    identity facts (name etc.), then newer facts. Original (chronological) order is kept.
+    """
+    if len(memories) <= k:
+        return list(memories)
+    pw = _words(prompt)
+    n = len(memories)
+    scored = []
+    for i, m in enumerate(memories):
+        overlap = len(pw & _words(m))
+        ident = (
+            0.6
+            if re.search(
+                r"\b(name|called|age|born|lives?|from|city|country)\b", m.lower()
+            )
+            else 0.0
+        )
+        scored.append((overlap + ident + 0.2 * (i / n), i))
+    keep = sorted(i for _, i in sorted(scored, reverse=True)[:k])
+    return [memories[i] for i in keep]
+
+
+def plan_memory_writes(
+    existing: list[str],
+    facts: list[str],
+    updates: list | None = None,
+    dup_threshold: float = 0.7,
+    max_new: int = 10,
+) -> dict:
+    """
+    Step 4a + 4c — decide what to write, as a pure function (easy to test).
+    Deliberately CONSERVATIVE: a harmless duplicate is better than losing a real fact.
+      * a fact whose meaningful words are all already covered by an existing fact is skipped
+        (needs >= 3 words, so one-word facts like "from Kolkata" are never swallowed)
+      * a near-identical fact (word overlap >= dup_threshold) is skipped
+      * a strictly MORE SPECIFIC version replaces the old one ("name is Anirban" -> "...Anirban Das")
+      * model-proposed {"old","new"} updates replace an old fact, but ONLY if `old` exactly
+        matches one of this user's real memories (a model can never delete arbitrary rows)
+    Returns {"delete": [old texts], "insert": [new texts]}.
+    """
+    existing_exact = {e.strip() for e in existing}
+    pool = [e.strip() for e in existing]
+    delete: list[str] = []
+    insert: list[str] = []
+
+    def drop(old: str) -> None:
+        if old not in delete:
+            delete.append(old)
+        while old in pool:
+            pool.remove(old)
+
+    def is_dup(f: str, fw: set, p: str) -> bool:
+        pw = _words(p)
+        if f == p:
+            return True
+        if not fw or not pw:
+            return False
+        return (fw <= pw and len(fw) >= 3) or similar(f, p) >= dup_threshold
+
+    for u in (updates or [])[:3]:
+        if not isinstance(u, dict):
+            continue
+        if not isinstance(u.get("old"), str) or not isinstance(u.get("new"), str):
+            continue
+        old, new = u["old"].strip(), u["new"].strip()[:300]
+        if new and old in existing_exact and old != new:
+            drop(old)
+            if not any(is_dup(new, _words(new), p) for p in pool):
+                insert.append(new)
+                pool.append(new)
+
+    for f in facts[:max_new]:
+        if not isinstance(f, str):  # model returned null / numbers / objects: ignore
+            continue
+        f = f.strip()[:300]
+        if not f:
+            continue
+        fw = _words(f)
+        if any(is_dup(f, fw, p) for p in pool):
+            continue
+        broader = next(
+            (p for p in pool if _words(p) < fw and len(_words(p)) >= 2), None
+        )
+        if broader is not None:  # f says everything `broader` says, and more
+            if broader in existing_exact:
+                drop(broader)
+            elif broader in insert:
+                insert.remove(broader)
+                pool.remove(broader)
+        insert.append(f)
+        pool.append(f)
+    return {"delete": delete, "insert": insert}
 
 
 def extract_json(text: str):
@@ -233,7 +339,11 @@ def distill_lessons(bad_turns: list[dict]) -> list[str]:
 
 
 def lessons_block(sb, ttl: float = 300.0, _cache: dict = {"t": 0.0, "txt": ""}) -> str:
-    """Approved lessons as a system-prompt block. Cached 5 min -> ~zero DB load per chat."""
+    """Approved lessons as a system-prompt block. Cached 5 min -> ~zero DB load per chat.
+    Emergency off-switch: set env var SI_LESSONS_OFF=1 on Render (no code change needed).
+    """
+    if os.getenv("SI_LESSONS_OFF", "").strip().lower() in ("1", "true", "yes", "on"):
+        return ""
     if time.time() - _cache["t"] < ttl:
         return _cache["txt"]
     txt = ""
@@ -289,85 +399,98 @@ def propose_skill(turn: dict) -> dict | None:
 
 # ───────────────────── 6. NIGHTLY JOB ─────────────────────
 def nightly(sb, max_judge: int = 30) -> dict:
-    """Run once a day (cron). Returns counters for logging."""
-    stats = {"judged": 0, "lessons_added": 0, "skills_drafted": 0}
+    """Run once a day (cron). Each stage is isolated; returns counters + any errors."""
+    stats: dict = {"judged": 0, "lessons_added": 0, "skills_drafted": 0, "errors": []}
 
-    # a) judge unrated recent turns
-    todo = (
-        sb.table("interactions")
-        .select("id,prompt,response")
-        .is_("judge_score", "null")
-        .is_("error", "null")
-        .order("created_at", desc=True)
-        .limit(max_judge)
-        .execute()
-        .data
-        or []
-    )
-    for t in todo:
-        v = judge(t["prompt"], t["response"])
-        if v:
-            sb.table("interactions").update(
-                {"judge_score": v["score"], "judge_notes": v["issue"]}
-            ).eq("id", t["id"]).execute()
-            stats["judged"] += 1
+    def stage(name, fn):
+        try:
+            fn()
+        except Exception as e:  # one broken stage must not stop the others
+            log.exception("nightly stage %s failed", name)
+            stats["errors"].append(f"{name}: {str(e)[:150]}")
 
-    # b) distill lessons from failures (thumbs-down OR judge <= 2)
-    bad = (
-        sb.table("interactions")
-        .select("prompt,response,judge_notes")
-        .or_("feedback.eq.-1,judge_score.lte.2")
-        .order("created_at", desc=True)
-        .limit(25)
-        .execute()
-        .data
-        or []
-    )
-    existing = [
-        r["lesson"]
-        for r in (sb.table("lessons").select("lesson").limit(300).execute().data or [])
-    ]
-    for lesson in distill_lessons(bad):
-        if all(similar(lesson, e) < 0.6 for e in existing):
-            sb.table("lessons").insert(
-                {"lesson": lesson, "status": "pending"}
-            ).execute()
-            existing.append(lesson)
-            stats["lessons_added"] += 1
+    def judge_stage():
+        todo = (
+            sb.table("interactions")
+            .select("id,prompt,response")
+            .is_("judge_score", "null")
+            .is_("error", "null")
+            .order("created_at", desc=True)
+            .limit(max_judge)
+            .execute()
+            .data
+            or []
+        )
+        for t in todo:
+            v = judge(t["prompt"], t["response"])
+            if v:
+                sb.table("interactions").update(
+                    {"judge_score": v["score"], "judge_notes": v["issue"]}
+                ).eq("id", t["id"]).execute()
+                stats["judged"] += 1
 
-    # c) draft skills from great, substantial answers (max 2 per night)
-    good = (
-        sb.table("interactions")
-        .select("prompt,response")
-        .or_("feedback.eq.1,judge_score.gte.5")
-        .order("created_at", desc=True)
-        .limit(10)
-        .execute()
-        .data
-        or []
-    )
-    names = {
-        r["name"]
-        for r in (sb.table("skills").select("name").limit(500).execute().data or [])
-    }
-    for t in good:
-        if stats["skills_drafted"] >= 2:
-            break
-        if len(t.get("response", "")) < 800:
-            continue
-        s = propose_skill(t)
-        if s and s["name"] not in names:
-            sb.table("skills").insert(
-                {
-                    **s,
-                    "user_id": None,
-                    "is_preinstalled": False,
-                    "enabled": False,
-                    "source": "auto",
-                }
-            ).execute()
-            names.add(s["name"])
-            stats["skills_drafted"] += 1
+    def lessons_stage():
+        bad = (
+            sb.table("interactions")
+            .select("prompt,response,judge_notes")
+            .or_("feedback.eq.-1,judge_score.lte.2")
+            .order("created_at", desc=True)
+            .limit(25)
+            .execute()
+            .data
+            or []
+        )
+        existing = [
+            r["lesson"]
+            for r in (
+                sb.table("lessons").select("lesson").limit(300).execute().data or []
+            )
+        ]
+        for lesson in distill_lessons(bad):
+            if all(similar(lesson, e) < 0.6 for e in existing):
+                sb.table("lessons").insert(
+                    {"lesson": lesson, "status": "pending"}
+                ).execute()
+                existing.append(lesson)
+                stats["lessons_added"] += 1
+
+    def skills_stage():
+        good = (
+            sb.table("interactions")
+            .select("prompt,response")
+            .or_("feedback.eq.1,judge_score.gte.5")
+            .order("created_at", desc=True)
+            .limit(10)
+            .execute()
+            .data
+            or []
+        )
+        names = {
+            r["name"]
+            for r in (sb.table("skills").select("name").limit(500).execute().data or [])
+        }
+        for t in good:
+            if stats["skills_drafted"] >= 2:
+                break
+            if len(t.get("response", "")) < 800:
+                continue
+            sk = propose_skill(t)
+            if sk and sk["name"] not in names:
+                sb.table("skills").insert(
+                    {
+                        **sk,
+                        "user_id": None,
+                        "is_preinstalled": False,
+                        "enabled": False,
+                        "source": "auto",
+                    }
+                ).execute()
+                names.add(sk["name"])
+                stats["skills_drafted"] += 1
+
+    stage("judge", judge_stage)
+    stage("lessons", lessons_stage)
+    stage("skills", skills_stage)
     return stats
 
 
@@ -429,11 +552,57 @@ def export_sft_jsonl(sb, path: str, min_judge: int = 4, limit: int = 5000) -> in
     return n
 
 
-if __name__ == "__main__":  # python self_improve.py  (cron entry point)
+def _client():
     from supabase import create_client
 
-    client = create_client(
+    return create_client(
         os.environ["SUPABASE_URL"],
         os.getenv("SUPABASE_SERVICE_KEY") or os.environ["SUPABASE_SERVICE_ROLE_KEY"],
     )
-    print(json.dumps(nightly(client)))
+
+
+def _set_status(sb, lesson_id: str, status: str) -> None:
+    sb.table("lessons").update({"status": status}).eq("id", lesson_id).execute()
+
+
+if __name__ == "__main__":
+    # python self_improve.py                -> nightly learning job (what the cron runs)
+    # python self_improve.py review         -> list pending lessons + draft skills
+    # python self_improve.py approve <id>   -> approve a lesson (goes live within 5 min)
+    # python self_improve.py reject  <id>   -> reject a lesson
+    import sys
+
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "nightly"
+    client = _client()
+    if cmd == "review":
+        for r in (
+            client.table("lessons")
+            .select("id,lesson")
+            .eq("status", "pending")
+            .execute()
+            .data
+            or []
+        ):
+            print(f"LESSON {r['id']}\n   {r['lesson']}\n")
+        for r in (
+            client.table("skills")
+            .select("id,name,description")
+            .eq("source", "auto")
+            .eq("enabled", False)
+            .execute()
+            .data
+            or []
+        ):
+            print(
+                f"SKILL  {r['id']}  {r['name']}\n   {r['description']}  (read its content in Supabase before enabling)\n"
+            )
+    elif cmd in ("approve", "reject") and len(sys.argv) > 2:
+        _set_status(client, sys.argv[2], "approved" if cmd == "approve" else "rejected")
+        print(f"{cmd}d {sys.argv[2]}")
+    else:
+        result = nightly(client)
+        print(json.dumps(result))
+        if result["errors"] and not (
+            result["judged"] or result["lessons_added"] or result["skills_drafted"]
+        ):
+            sys.exit(1)  # make a fully-broken run show as a red X in GitHub Actions

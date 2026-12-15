@@ -589,6 +589,13 @@ async function maybeExtractAndSaveMemory(userMessage) {
     });
     const data = await resp.json();
     if (data.ok && data.facts && data.facts.length > 0) {
+      // Self-improve Step 4: the server replaced outdated facts (e.g. user moved city)
+      if (Array.isArray(data.replaced)) {
+        for (const old of data.replaced) {
+          const i = userMemories.indexOf(old);
+          if (i !== -1) userMemories.splice(i, 1);
+        }
+      }
       for (const fact of data.facts) {
         if (!fact) continue;
         const factLower = fact.toLowerCase().trim();

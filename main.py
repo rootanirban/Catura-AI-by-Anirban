@@ -3586,7 +3586,10 @@ async def extract_and_save_memory(
             "- 'I am from Kolkata' → 'The user is from Kolkata'\n"
             "- Return empty list if zero personal facts\n"
             "- Output ONLY raw JSON — no markdown, no backticks, no explanation\n"
-            'REQUIRED FORMAT (nothing else): {"facts": ["fact1", "fact2"]}\n'
+            "- If a new fact CORRECTS or UPDATES one listed in 'Already known' (e.g. the user "
+            'moved city), put it in "updates" as {"old": "<exact old text>", "new": "<new fact>"} '
+            'instead of "facts". Otherwise leave "updates" empty.\n'
+            'REQUIRED FORMAT (nothing else): {"facts": ["fact1"], "updates": [{"old": "...", "new": "..."}]}\n'
         )
 
         api_key = os.getenv("OPENROUTER_API_KEY", "")
@@ -3679,13 +3682,19 @@ async def extract_and_save_memory(
         facts = parsed.get("facts", [])
         if not isinstance(facts, list):
             return JSONResponse({"ok": False, "facts": []})
+        updates = parsed.get("updates", [])
+        if not isinstance(updates, list):
+            updates = []
+
+        # Self-improve Step 4: skip near-duplicates, and let a corrected / more specific
+        # fact replace the old one. A model can only replace a memory that EXACTLY matches
+        # one of this user's own saved memories, so it can never delete arbitrary rows.
+        existing_db = await _load_user_memory_texts(user_id)
+        plan = si.plan_memory_writes(existing_db, facts, updates)
 
         def _save_facts():
             saved = []
-            for fact in facts[:10]:
-                fact = str(fact).strip()[:300]
-                if not fact:
-                    continue
+            for fact in plan["insert"]:
                 try:
                     _supabase_admin.table("user_memories").insert(
                         {
@@ -3702,12 +3711,28 @@ async def extract_and_save_memory(
                     _log_unexpected(
                         f"Memory save in extract (fact={fact[:40]!r})", save_err
                     )
+            if saved:  # only remove outdated facts once their replacement is stored
+                for old in plan["delete"]:
+                    try:
+                        _supabase_admin.table("user_memories").delete().eq(
+                            "user_id", user_id
+                        ).eq("memory_text", old).execute()
+                    except Exception as del_err:
+                        _log_unexpected(
+                            f"Memory replace in extract (old={old[:40]!r})", del_err
+                        )
             return saved
 
         saved_facts = await _db(_save_facts)
 
         logger.info(f"🧠 [Memory] extracted {len(saved_facts)} facts for {user_id[:8]}")
-        return JSONResponse({"ok": True, "facts": saved_facts})
+        return JSONResponse(
+            {
+                "ok": True,
+                "facts": saved_facts,
+                "replaced": plan["delete"] if saved_facts else [],
+            }
+        )
 
     except Exception as e:
         _log_unexpected("Memory extract", e)
@@ -3729,6 +3754,10 @@ async def save_memory_direct(
         if not req.memory_text.strip():
             return JSONResponse({"ok": False})
         fact = req.memory_text.strip()[:500]
+        # Self-improve Step 4: don't store the same fact twice
+        _known = await _load_user_memory_texts(user_id)
+        if not si.plan_memory_writes(_known, [fact])["insert"]:
+            return JSONResponse({"ok": True, "fact": fact, "duplicate": True})
         await _db(
             lambda: _supabase_admin.table("user_memories")
             .insert(
@@ -10054,12 +10083,12 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
         }
         model_pools = {
             "dagr": [
-                "particle-ai/particle-1:free",
+                "meta/muse-ember-1.1:free",
                 "baidu/ernie-5.5-flash-preview:free",
             ],
             "apep": [
                 "baidu/ernie-5.5-flash-preview:free",
-                "particle-ai/particle-1:free",
+                "meta/muse-ember-1.1:free",
             ],
             "sambhav": [],  # Routed via Groq API (qwen/qwen3.8-27b) — see call_sambhav_groq_stream()
             "nivo": [],  # Routed via Groq API (GROQ_API_KEY) — see generate_nivo()
@@ -10629,10 +10658,15 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
         if _mode_hint:
             system_prompts = {k: v + _mode_hint for k, v in system_prompts.items()}
         system_prompt = system_prompts.get(model_key, system_prompts["dagr"])
+        _persona_base = (
+            system_prompt  # persona only; memory/skills/lessons are appended below
+        )
 
         # ── 🧠 MEMORY INJECTION ───────────────────────────────────────────────
         if client_memory_enabled and not ghost_mode:
             user_memories_list = await _load_user_memory_texts(auth["user_id"])
+            # Self-improve Step 4b: inject the most relevant memories, not all of them
+            user_memories_list = si.select_memories(user_memories_list, prompt, k=15)
         if user_memories_list and not ghost_mode:
             memory_block = (
                 "\n\n"
@@ -10683,6 +10717,17 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
             skill_names = ", ".join(s.get("name", "?") for s in matched_skills)
             logger.info(f"🛠️ [Skills] matched: {skill_names}")
             system_prompt = system_prompt + build_skill_context(matched_skills)
+        # ── 🎓 SELF-IMPROVE Step 6: approved lessons learned from past mistakes ──
+        system_prompt = system_prompt + await _db(si.lessons_block, _supabase_admin)
+        # Memory / skills / lessons are appended to `system_prompt` only, but several model
+        # branches (glm, gpt6_luna, mercury3, cohere_plus, fable52, muse_glimmer, nivo) build
+        # their prompt from `system_prompts[...]` and never saw them. Share the extras with
+        # those branches. (To undo this behaviour change, delete the 3 lines below.)
+        if system_prompt.startswith(_persona_base) and len(system_prompt) > len(
+            _persona_base
+        ):
+            _prompt_extras = system_prompt[len(_persona_base) :]
+            system_prompts = {k: v + _prompt_extras for k, v in system_prompts.items()}
         # ─────────────────────────────────────────────────────────────────────
         # ── 🔌 MCP CONNECTORS ────────────────────────────────────────────────
         # The MCP stage runs INSIDE the response stream (see _with_mcp below) so
