@@ -4068,6 +4068,23 @@ async def si_feedback(request: Request, auth: dict = Depends(require_auth)):
         return JSONResponse({"ok": False}, status_code=200)
 
 
+@app.post("/api/si/clear")
+@limiter.limit("5/minute")
+async def si_clear(request: Request, auth: dict = Depends(require_auth)):
+    """Delete every answer saved for self-improvement for THIS user (right to delete)."""
+    try:
+        await _db(
+            lambda: _supabase_admin.table("interactions")
+            .delete()
+            .eq("user_id", auth["user_id"])
+            .execute()
+        )
+        return JSONResponse({"ok": True}, status_code=200)
+    except Exception as e:
+        _log_unexpected("SI clear", e)
+        return JSONResponse({"ok": False}, status_code=200)
+
+
 # ============================================================
 # 📍 LOCATION METADATA ENDPOINTS
 # Privacy-safe: accepts coarse coords (2 d.p.), reverse-geocodes
@@ -6556,6 +6573,7 @@ _ACCOUNT_PURGE_TABLES = (
     ("user_settings", "user_id"),
     ("skills", "user_id"),
     ("connectors", "user_id"),
+    ("interactions", "user_id"),  # answers saved for self-improvement (opt-in)
 )
 
 

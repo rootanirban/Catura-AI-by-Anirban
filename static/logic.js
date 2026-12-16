@@ -4064,7 +4064,7 @@ window.showSettingsTab = function (tab, clickedEl) {
     privacy: (() => {
       const prefs = JSON.parse(
         localStorage.getItem("catura-privacy-prefs") ||
-          '{"analytics":true,"training":true}',
+          '{"analytics":true,"training":true,"learning":false}',
       );
       return `
             <!-- Privacy overview row -->
@@ -4169,6 +4169,39 @@ window.showSettingsTab = function (tab, clickedEl) {
                         <div class="priv-detail-group">
                             <span class="priv-detail-badge priv-badge-never">Never</span>
                             <span class="priv-detail-text">Real-time live training · Raw sensitive data · GPS coordinates</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Toggle: Help improve answers (self-improvement, opt-in) -->
+                <div class="sc-row-block">
+                    <div class="sc-row-top">
+                        <div class="sc-row-icon-wrap">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 2l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 14.3 7.2 16.9l.9-5.4L4.2 7.7l5.4-.8z"></path>
+                            </svg>
+                        </div>
+                        <div class="sc-row-body">
+                            <p class="sc-row-label">Help improve Catura's answers</p>
+                            <p class="sc-row-sub">Off by default. If you turn this on, your chats are saved (sensitive details filtered on a best-effort basis) so mistakes can be reviewed and fixed. Turn it off any time to stop saving.</p>
+                        </div>
+                        <label class="toggle-switch" title="Save my chats to help improve answers">
+                            <input type="checkbox" id="learningToggle" ${prefs.learning ? "checked" : ""} onchange="savePrivacyPref('learning', this.checked)">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                    <div class="priv-toggle-detail">
+                        <div class="priv-detail-group">
+                            <span class="priv-detail-badge priv-badge-collect">Stores</span>
+                            <span class="priv-detail-text">Filtered prompts · Filtered answers · 👍/👎 ratings · Model and tools used</span>
+                        </div>
+                        <div class="priv-detail-group">
+                            <span class="priv-detail-badge priv-badge-never">Never</span>
+                            <span class="priv-detail-text">Ghost-mode chats · Live model training · Changes to answers without human review</span>
+                        </div>
+                        <div class="priv-detail-group">
+                            <span class="priv-detail-badge priv-badge-filtered">Your control</span>
+                            <span class="priv-detail-text"><a href="#" onclick="clearLearningData(); return false;" style="color:#10a37f;text-decoration:underline">Delete my saved chats</a> · Deleting your account also removes them</span>
                         </div>
                     </div>
                 </div>
@@ -6157,8 +6190,8 @@ document.addEventListener("DOMContentLoaded", async function () {
           web_results: webResults,
           web_search_enabled: ghostChatEnabled ? false : webSearchEnabled,
           ghost_mode: ghostChatEnabled,
-          // Self-improve: reuse the existing privacy consent toggle; never in ghost mode
-          learning_opt_in: !ghostChatEnabled && !!getPrivacyPrefs().training,
+          // Self-improve: separate opt-in toggle (default OFF); never in ghost mode
+          learning_opt_in: !ghostChatEnabled && !!getPrivacyPrefs().learning,
           ghost_history: ghostChatEnabled ? ghostMemory.slice(0, -1) : [],
           user_memories: memoryEnabled && !ghostChatEnabled ? userMemories : [],
         }),
@@ -10585,7 +10618,8 @@ window.openPlansModal = function () {
 
 // ── Preference helpers ────────────────────────────────────────
 const PRIVACY_PREFS_KEY = "catura-privacy-prefs";
-const DEFAULT_PREFS = { analytics: true, training: true };
+// `learning` (answers saved so mistakes can be reviewed) is a TRUE opt-in: OFF until the user turns it on.
+const DEFAULT_PREFS = { analytics: true, training: true, learning: false };
 
 function getPrivacyPrefs() {
   try {
@@ -10620,11 +10654,34 @@ window.savePrivacyPref = function (key, value) {
       stopTrainingInterval();
     }
   }
-  showToast(
-    value
-      ? `✓ ${key === "analytics" ? "Usage analytics" : "AI training data"} enabled`
-      : `${key === "analytics" ? "Usage analytics" : "AI training data"} disabled`,
-  );
+  const _prefLabel =
+    {
+      analytics: "Usage analytics",
+      training: "AI training data",
+      learning: "Saving chats to improve answers",
+    }[key] || key;
+  showToast(value ? `✓ ${_prefLabel} enabled` : `${_prefLabel} disabled`);
+};
+
+// Self-improve: let users delete every answer saved for learning.
+window.clearLearningData = async function () {
+  if (
+    !confirm(
+      "Delete all chats saved to improve answers? This cannot be undone.",
+    )
+  )
+    return;
+  try {
+    const h = await _authHeaders({ "Content-Type": "application/json" });
+    if (!h) return;
+    const r = await fetch("/api/si/clear", { method: "POST", headers: h });
+    const d = await r.json();
+    showToast(
+      d.ok ? "✓ Saved chats deleted" : "Could not delete — please try again",
+    );
+  } catch (_) {
+    showToast("Could not delete — please try again");
+  }
 };
 
 // ── PII Sanitizer ─────────────────────────────────────────────
