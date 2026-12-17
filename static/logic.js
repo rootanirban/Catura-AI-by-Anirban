@@ -1277,9 +1277,6 @@ function _connectorActionButton(c) {
             <button onclick="deleteConnector('${c.id}')" title="Remove" style="${danger}">Remove</button>
         </div>`;
   }
-  if (c.status === "connected" && c.via === "gateway") {
-    return `<span title="Works through your Composio MCP. Catura shows a link the first time an app needs linking." style="${green}cursor:default;">Connected · Composio</span>`;
-  }
   if (c.status === "connected") {
     return `<button onclick="disconnectConnector('${c.id}', false)" style="${green}">Connected</button>`;
   }
@@ -1616,6 +1613,79 @@ window.openMcpToolsModal = async function (connectorId) {
   }
 };
 
+
+// ── Real authentication for GitHub / Slack without an OAuth app ─────────────
+// The pasted token is verified LIVE by the server before the connector turns
+// green, so "Connected" always means a real, working connection.
+const _TOKEN_HELP = {
+  github: {
+    label: "GitHub personal access token",
+    placeholder: "ghp_… or github_pat_…",
+    steps:
+      'Open <b>github.com/settings/tokens</b> → Generate new token → tick <b>repo</b> and <b>read:user</b> → copy it.',
+  },
+  slack: {
+    label: "Slack bot token",
+    placeholder: "xoxb-…",
+    steps:
+      'Open <b>api.slack.com/apps</b> → Create app → <b>OAuth &amp; Permissions</b> → add scopes <b>channels:read, channels:history, chat:write, users:read</b> → Install to workspace → copy the <b>Bot User OAuth Token</b>. Invite the app to a channel with <code>/invite @app</code>.',
+  },
+};
+
+window.openBuiltinTokenModal = function (provider, name) {
+  const h = _TOKEN_HELP[provider];
+  if (!h) return showToast("❌ This connector needs server setup");
+  document.getElementById("builtinTokenModal")?.remove();
+  const wrap = document.createElement("div");
+  wrap.id = "builtinTokenModal";
+  wrap.style.cssText =
+    "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;";
+  wrap.innerHTML = `
+    <div style="width:min(460px,100%);background:var(--bg-surface,#1a1a1a);border:1px solid var(--border,#333);border-radius:14px;padding:22px;color:var(--text-primary,#e5e5e5);font-size:13px;line-height:1.5;">
+      <div style="font-size:16px;font-weight:600;margin-bottom:6px;">Connect ${name}</div>
+      <div style="color:var(--text-muted,#999);margin-bottom:12px;">${h.steps}</div>
+      <label style="display:block;margin-bottom:6px;font-weight:600;">${h.label}</label>
+      <input id="builtinTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="${h.placeholder}"
+        style="width:100%;box-sizing:border-box;padding:10px;background:var(--bg-surface2,#242424);border:1px solid var(--border,#333);border-radius:8px;color:inherit;font-size:13px;">
+      <div id="builtinTokenErr" style="color:#e06c6c;min-height:18px;margin-top:8px;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+        <button id="builtinTokenCancel" style="padding:8px 14px;background:none;border:1px solid var(--border,#333);border-radius:8px;color:inherit;cursor:pointer;">Cancel</button>
+        <button id="builtinTokenSave" style="padding:8px 16px;background:#10a37f;border:none;border-radius:8px;color:#fff;font-weight:600;cursor:pointer;">Verify &amp; connect</button>
+      </div>
+    </div>`;
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) close(); });
+  wrap.querySelector("#builtinTokenCancel").onclick = close;
+  const input = wrap.querySelector("#builtinTokenInput");
+  const err = wrap.querySelector("#builtinTokenErr");
+  const btn = wrap.querySelector("#builtinTokenSave");
+  input.focus();
+  const submit = async () => {
+    const token = input.value.trim();
+    if (!token) { err.textContent = "Paste the token first."; return; }
+    btn.disabled = true; btn.textContent = "Verifying…"; err.textContent = "";
+    try {
+      const headers = await _authHeaders({ "Content-Type": "application/json" });
+      if (!headers) { err.textContent = "Please log in again."; return; }
+      const resp = await fetch("/api/connectors/builtin/token", {
+        method: "POST", headers, body: JSON.stringify({ provider, token }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!data.ok) { err.textContent = data.error || "Could not verify the token."; return; }
+      close();
+      showToast(`✓ ${data.message || name + " connected"}`);
+      _renderConnectorsPanel();
+    } catch (e) {
+      err.textContent = "Network error — try again.";
+    } finally {
+      btn.disabled = false; btn.textContent = "Verify & connect";
+    }
+  };
+  btn.onclick = submit;
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+};
+
 window.connectBuiltinConnector = async function (provider) {
   try {
     const headers = await _authHeaders({ "Content-Type": "application/json" });
@@ -1629,13 +1699,12 @@ window.connectBuiltinConnector = async function (provider) {
       body: JSON.stringify({ provider }),
     });
     const data = await resp.json();
-    if (!data.ok) {
-      showToast(`❌ ${data.error || "Could not connect"}`);
+    if (data.needs_token) {
+      openBuiltinTokenModal(data.provider || provider, data.name || provider);
       return;
     }
-    if (data.via_gateway) {
-      showToast(`✓ ${data.message || "Works through your Composio MCP."}`);
-      _renderConnectorsPanel();
+    if (!data.ok) {
+      showToast(`❌ ${data.error || "Could not connect"}`);
       return;
     }
     // noopener/noreferrer: the provider's pages never get a handle on this

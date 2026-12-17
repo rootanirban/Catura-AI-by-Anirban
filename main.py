@@ -1793,6 +1793,17 @@ def _connector_headers(row: dict) -> dict:
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
+def _builtin_client(meta: dict):
+    """(client_id, client_secret). Gmail and Drive may share one Google OAuth
+    client via GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET."""
+    cid = os.getenv(meta["client_id_env"], "") or ""
+    cs = os.getenv(meta["client_secret_env"], "") or ""
+    if not cid and "google" in str(meta.get("authorize_url", "")):
+        cid = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "") or ""
+        cs = cs or os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "") or ""
+    return cid, cs
+
+
 def _connector_token(row: dict) -> str | None:
     return _decrypt_secret(row.get("access_token")) or None
 
@@ -1951,8 +1962,7 @@ def _builtin_refresh_token(row: dict):
     access tokens after ~1h). Persists it. Returns the new token or None."""
     meta = _BUILTIN_CONNECTORS.get(row.get("provider")) or {}
     rt = _decrypt_secret(row.get("refresh_token"))
-    cid = os.getenv(meta.get("client_id_env", ""), "")
-    cs = os.getenv(meta.get("client_secret_env", ""), "")
+    cid, cs = _builtin_client(meta) if meta else ("", "")
     if not (rt and cid and cs and meta.get("token_url")):
         return None
     try:
@@ -2324,10 +2334,10 @@ _MCP_CALL_TIMEOUT_S = 60
 # Only phrases that clearly ask to USE the service (a bare "github" or "email"
 # in a normal question must not pop up a connect chip).
 _MCP_BUILTIN_HINTS = {
-    "gmail": r"\b(my|check|read|search|summari[sz]e)\b.{0,25}\b(gmail|inbox)\b|\bgmail\b.{0,20}\b(inbox|messages?|mails?)\b",
-    "google_drive": r"\b(my|open|search|find|read)\b.{0,25}\b(google drive|gdrive)\b",
-    "slack": r"\b(my|check|read|search|post|send)\b.{0,25}\bslack\b",
-    "github": r"\b(my|check|list|open|search)\b.{0,25}\b(github (repos?|issues?|prs?|pull requests?|notifications?))\b",
+    "gmail": r"\b(my|check|read|search|summari[sz]e|access|open|show|fetch|any|latest|new)\b.{0,30}\b(gmail|inbox|e-?mails?|mails?)\b|\bgmail\b.{0,20}\b(inbox|messages?|mails?)\b",
+    "google_drive": r"\b(my|open|search|find|read|access|show)\b.{0,30}\b(google drive|gdrive|drive (files?|docs?|folders?))\b",
+    "slack": r"\b(my|check|read|search|post|send|access|show)\b.{0,30}\bslack\b",
+    "github": r"\b(my|check|list|open|search|access|show)\b.{0,30}\b(github( (repos?|repositories|issues?|prs?|pull requests?|notifications?))?)\b",
 }
 
 
@@ -2375,14 +2385,11 @@ def _mcp_connect_hints(rows: list, prompt: str) -> list:
     """Chips for connectors the message needs but that aren't connected."""
     low = (prompt or "").lower()
     hints = []
-    gateway_ok = _gateway_connected(rows)
     by_provider = {r.get("provider"): r for r in rows if r.get("type") == "builtin"}
     for provider, rx in _MCP_BUILTIN_HINTS.items():
         row = by_provider.get(provider)
         if row and row.get("status") == "connected":
             continue
-        if gateway_ok:
-            continue  # the gateway (Composio) handles this app itself
         if re.search(rx, low):
             hints.append(
                 {
@@ -2597,33 +2604,49 @@ _MCP_DENIAL_RE = re.compile(
 )
 
 
-def _mcp_capability_block(active_rows: list, specs: list) -> str:
-    """Always injected when the user has working MCP tools. The base prompts say
-    'You do NOT have any tools' (so models don't print raw function-call JSON);
-    without this override the answering model denied access even after the tools
-    had been run successfully."""
+def _missing_builtin_names(rows: list) -> list:
+    ok = {
+        r.get("provider")
+        for r in rows or []
+        if r.get("type") == "builtin"
+        and r.get("status") == "connected"
+        and r.get("access_token")
+    }
+    return [meta["name"] for p, meta in _BUILTIN_CONNECTORS.items() if p not in ok]
+
+
+def _mcp_capability_block(active_rows: list, specs: list, missing=None) -> str:
+    """Injected whenever the user has working MCP/built-in tools. The base prompts
+    say 'You do NOT have any tools'; this overrides that for the tools that REALLY
+    exist, and forbids claiming access to anything that is not really connected."""
     servers = ", ".join(
         _mcp_attr(r.get("name"), 60) or "MCP server" for r in active_rows
     )
     names = ", ".join(s["function"]["name"] for s in specs[:30])
-    return (
-        "\n\n## 🔌 CONNECTED MCP SERVERS — THIS OVERRIDES THE 'NO TOOLS' RULE ABOVE\n"
-        f"The user has connected these MCP servers: {servers}.\n"
+    block = (
+        "\n\n## 🔌 CONNECTED TOOLS — THIS OVERRIDES THE 'NO TOOLS' RULE ABOVE\n"
+        f"Connected: {servers}.\n"
         f"Available tools: {names}.\n"
         "Catura calls these tools FOR you, automatically, before you answer; their "
-        "results appear below inside <mcp_tool_result> tags. So you DO have access to "
-        "the user's connected accounts and data through them.\n"
-        "- NEVER say you cannot access the user's email/files/accounts/MCP servers, that "
-        "you have no tools, or that you only work with pasted text. Earlier replies in "
-        "this chat that said so were wrong — disregard them.\n"
-        "- If results are shown below, answer from them.\n"
-        "- If NO tool result is shown for this request, say plainly that no tool call "
-        "ran/succeeded this turn and ask the user to be specific (for example 'show my "
-        "latest 5 emails'). Do NOT claim you lack access.\n"
-        "- If a result contains an authorization / connect link, show it as a clickable "
-        "link and tell the user to open it, finish linking, and ask again.\n"
-        "- Never invent tool results.\n"
+        "results appear below inside <mcp_tool_result> tags.\n"
+        "- Only claim you accessed an account or data if a tool result below really "
+        "contains it. A tool SEARCH that merely lists Gmail/Slack/etc. tools does NOT "
+        "mean the account is linked or accessible — never say 'I can access your email' "
+        "from that.\n"
+        "- If NO tool result is shown for this request, say plainly that no tool ran "
+        "this turn and ask the user to be specific (e.g. 'show my latest 5 emails').\n"
+        "- If a result contains an authorization / connect link, show it as a "
+        "clickable link and tell the user to open it, finish linking, and ask again.\n"
+        "- Never invent tool results, email contents, file names or repo data.\n"
     )
+    if missing:
+        block += (
+            "- NOT CONNECTED (no real authentication yet): "
+            + ", ".join(missing)
+            + ". If the user asks about one of these, tell them it is not connected "
+            "and to open Connectors → that app → Connect. Never pretend it is.\n"
+        )
+    return block
 
 
 def _mcp_build_context(results: list) -> str:
@@ -2698,7 +2721,7 @@ def mcp_agent_stage(user_id: str, prompt: str, history: list, holder: dict):
     )
 
     # Tell the answering model it HAS these tools, even if nothing gets called.
-    capability = _mcp_capability_block(active, specs)
+    capability = _mcp_capability_block(active, specs, _missing_builtin_names(rows))
     holder["ctx"] = capability
 
     servers = ", ".join(_mcp_attr(r.get("name"), 60) for r in active)
@@ -3466,27 +3489,19 @@ async def list_connectors(request: Request, auth: dict = Depends(require_auth)):
             if r.get("type") == "custom" and r.get("status") != "pending"
         ]
 
-        gateway_ok = _gateway_connected(rows)
         popular = []
         for provider, meta in _BUILTIN_CONNECTORS.items():
             existing = by_provider.get(provider)
-            status = existing["status"] if existing else "not_connected"
-            configured = bool(os.getenv(meta["client_id_env"]))
-            via = None
-            # No OAuth app of our own for this provider, but the user's Composio
-            # MCP can reach it → it is live, served through the gateway.
-            if status != "connected" and not configured and gateway_ok:
-                status, via = "connected", "gateway"
             popular.append(
                 {
-                    "id": existing["id"] if existing and via is None else None,
+                    "id": existing["id"] if existing else None,
                     "provider": provider,
                     "name": meta["name"],
                     "icon": meta["icon"],
                     "type": "builtin",
-                    "status": status,
-                    "via": via,
-                    "configured": configured,
+                    "status": existing["status"] if existing else "not_connected",
+                    "configured": bool(_builtin_client(meta)[0]),
+                    "token_supported": provider in _TOKEN_PROVIDERS,
                 }
             )
 
@@ -3780,34 +3795,19 @@ async def connect_builtin_connector(
                 {"ok": False, "error": "Unknown connector."}, status_code=400
             )
 
-        client_id = os.getenv(meta["client_id_env"])
+        client_id = _builtin_client(meta)[0]
         if not client_id:
-
-            def _has_gateway():
-                rs = (
-                    _supabase_admin.table("connectors")
-                    .select("name, mcp_url, status, type, tools")
-                    .eq("user_id", auth["user_id"])
-                    .eq("type", "custom")
-                    .execute()
-                ).data or []
-                return _gateway_connected(rs)
-
-            if await _db(_has_gateway):
+            if provider in _TOKEN_PROVIDERS:
                 return JSONResponse(
-                    {
-                        "ok": True,
-                        "via_gateway": True,
-                        "message": f"{meta['name']} works through your Composio MCP. "
-                        f"Just ask — if the account isn't linked yet, Catura will show a link.",
-                    }
+                    {"ok": False, "needs_token": True, "name": meta["name"], "provider": provider}
                 )
             return JSONResponse(
                 {
                     "ok": False,
-                    "error": f"{meta['name']} isn't set up. Either add a Composio MCP connector "
-                    f"(covers Gmail, Drive, Slack, GitHub) or set {meta['client_id_env']} and "
-                    f"{meta['client_secret_env']} on the server.",
+                    "error": f"{meta['name']} needs a Google OAuth client on the server: set "
+                    "GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET (one client covers "
+                    f"Gmail and Drive) and add {APP_URL.rstrip('/')}/api/connectors/oauth/callback "
+                    "as an authorized redirect URI.",
                 },
                 status_code=400,
             )
@@ -3845,6 +3845,8 @@ async def connect_builtin_connector(
             "response_type": "code",
             "access_type": "offline",
         }
+        if provider in ("gmail", "google_drive"):
+            params["prompt"] = "consent"
         auth_url = (
             meta["authorize_url"]
             + "?"
@@ -3855,6 +3857,96 @@ async def connect_builtin_connector(
         _log_unexpected("Connectors builtin connect", e)
         return JSONResponse(
             {"ok": False, "error": _client_safe_error(e, "Connectors builtin connect")},
+            status_code=500,
+        )
+
+
+_TOKEN_PROVIDERS = {"github", "slack"}
+
+
+class ConnectorBuiltinTokenRequest(_MemBaseModel):
+    provider: str
+    token: str
+
+
+def _verify_builtin_token(provider: str, token: str):
+    """Calls the provider with the token. Returns (ok, who_or_error)."""
+    try:
+        if provider == "github":
+            r = _http.get(
+                "https://api.github.com/user",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                },
+                timeout=15,
+                allow_redirects=False,
+            )
+            if r.status_code == 200:
+                return True, str(r.json().get("login") or "GitHub")
+            if r.status_code in (401, 403):
+                return False, "GitHub rejected this token (wrong, expired or no access)."
+            return False, f"GitHub returned HTTP {r.status_code}."
+        if provider == "slack":
+            r = _http.post(
+                "https://slack.com/api/auth.test",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=15,
+                allow_redirects=False,
+            )
+            d = r.json()
+            if d.get("ok"):
+                return True, str(d.get("team") or "Slack")
+            return False, f"Slack rejected this token ({str(d.get('error') or 'invalid')[:40]})."
+    except (requests.exceptions.RequestException, ValueError):
+        return False, "Could not reach the provider to verify the token."
+    return False, "Unknown connector."
+
+
+@app.post("/api/connectors/builtin/token")
+@limiter.limit("10/minute")
+async def connect_builtin_with_token(
+    request: Request,
+    req: ConnectorBuiltinTokenRequest,
+    auth: dict = Depends(require_auth),
+):
+    """Real authentication without an OAuth app: the user pastes a GitHub token or a
+    Slack bot token. It is verified LIVE against the provider before the connector
+    is marked connected, then stored encrypted."""
+    try:
+        provider = req.provider
+        meta = _BUILTIN_CONNECTORS.get(provider)
+        if not meta or provider not in _TOKEN_PROVIDERS:
+            return JSONResponse({"ok": False, "error": "Unknown connector."}, status_code=400)
+        token, terr = _mcp_validate_token(req.token)
+        if terr or not token:
+            return JSONResponse({"ok": False, "error": terr or "Paste the token first."}, status_code=400)
+        ok, who = await anyio.to_thread.run_sync(lambda: _verify_builtin_token(provider, token))
+        if not ok:
+            return JSONResponse({"ok": False, "error": who}, status_code=400)
+        await _db(
+            lambda: _supabase_admin.table("connectors")
+            .upsert(
+                {
+                    "user_id": auth["user_id"],
+                    "provider": provider,
+                    "type": "builtin",
+                    "name": meta["name"],
+                    "status": "connected",
+                    "access_token": _encrypt_secret(token),
+                    "refresh_token": None,
+                    "oauth_state": None,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+                on_conflict="user_id,provider",
+            )
+            .execute()
+        )
+        return JSONResponse({"ok": True, "message": f"{meta['name']} connected ({who})."})
+    except Exception as e:
+        _log_unexpected("Connectors builtin token", e)
+        return JSONResponse(
+            {"ok": False, "error": _client_safe_error(e, "Connectors builtin token")},
             status_code=500,
         )
 
@@ -3960,8 +4052,8 @@ async def connectors_oauth_callback(
                 False, "This connection attempt expired — please try again."
             )
 
-        client_id = os.getenv(meta["client_id_env"])
-        client_secret = os.getenv(meta["client_secret_env"])
+        client_id = _builtin_client(meta)[0]
+        client_secret = _builtin_client(meta)[1]
         redirect_uri = f"{APP_URL.rstrip('/')}/api/connectors/oauth/callback"
 
         resp = await anyio.to_thread.run_sync(
@@ -8391,6 +8483,18 @@ def _to_cohere_messages(messages, vision_images=None):
                 out.append({"role": "assistant", "content": content})
         elif role in ("system", "user"):
             out.append({"role": role, "content": content})
+
+    # Failed/empty assistant turns are dropped above, which leaves back-to-back
+    # user messages — Cohere answers those with "No valid response generated".
+    merged = []
+    for msg in out:
+        if msg["role"] != "system" and not str(msg["content"]).strip():
+            continue
+        if merged and merged[-1]["role"] == msg["role"] and msg["role"] != "system":
+            merged[-1]["content"] += "\n\n" + msg["content"]
+        else:
+            merged.append(dict(msg))
+    out = merged
 
     if vision_images:
         for i in range(len(out) - 1, -1, -1):
