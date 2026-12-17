@@ -1613,7 +1613,6 @@ window.openMcpToolsModal = async function (connectorId) {
   }
 };
 
-
 // ── Real authentication for GitHub / Slack without an OAuth app ─────────────
 // The pasted token is verified LIVE by the server before the connector turns
 // green, so "Connected" always means a real, working connection.
@@ -1622,13 +1621,13 @@ const _TOKEN_HELP = {
     label: "GitHub personal access token",
     placeholder: "ghp_… or github_pat_…",
     steps:
-      'Open <b>github.com/settings/tokens</b> → Generate new token → tick <b>repo</b> and <b>read:user</b> → copy it.',
+      "Open <b>github.com/settings/tokens</b> → Generate new token → tick <b>repo</b> and <b>read:user</b> → copy it.",
   },
   slack: {
     label: "Slack bot token",
     placeholder: "xoxb-…",
     steps:
-      'Open <b>api.slack.com/apps</b> → Create app → <b>OAuth &amp; Permissions</b> → add scopes <b>channels:read, channels:history, chat:write, users:read</b> → Install to workspace → copy the <b>Bot User OAuth Token</b>. Invite the app to a channel with <code>/invite @app</code>.',
+      "Open <b>api.slack.com/apps</b> → Create app → <b>OAuth &amp; Permissions</b> → add scopes <b>channels:read, channels:history, chat:write, users:read</b> → Install to workspace → copy the <b>Bot User OAuth Token</b>. Invite the app to a channel with <code>/invite @app</code>.",
   },
 };
 
@@ -1655,7 +1654,9 @@ window.openBuiltinTokenModal = function (provider, name) {
     </div>`;
   document.body.appendChild(wrap);
   const close = () => wrap.remove();
-  wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) close(); });
+  wrap.addEventListener("mousedown", (e) => {
+    if (e.target === wrap) close();
+  });
   wrap.querySelector("#builtinTokenCancel").onclick = close;
   const input = wrap.querySelector("#builtinTokenInput");
   const err = wrap.querySelector("#builtinTokenErr");
@@ -1663,27 +1664,45 @@ window.openBuiltinTokenModal = function (provider, name) {
   input.focus();
   const submit = async () => {
     const token = input.value.trim();
-    if (!token) { err.textContent = "Paste the token first."; return; }
-    btn.disabled = true; btn.textContent = "Verifying…"; err.textContent = "";
+    if (!token) {
+      err.textContent = "Paste the token first.";
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "Verifying…";
+    err.textContent = "";
     try {
-      const headers = await _authHeaders({ "Content-Type": "application/json" });
-      if (!headers) { err.textContent = "Please log in again."; return; }
+      const headers = await _authHeaders({
+        "Content-Type": "application/json",
+      });
+      if (!headers) {
+        err.textContent = "Please log in again.";
+        return;
+      }
       const resp = await fetch("/api/connectors/builtin/token", {
-        method: "POST", headers, body: JSON.stringify({ provider, token }),
+        method: "POST",
+        headers,
+        body: JSON.stringify({ provider, token }),
       });
       const data = await resp.json().catch(() => ({}));
-      if (!data.ok) { err.textContent = data.error || "Could not verify the token."; return; }
+      if (!data.ok) {
+        err.textContent = data.error || "Could not verify the token.";
+        return;
+      }
       close();
       showToast(`✓ ${data.message || name + " connected"}`);
       _renderConnectorsPanel();
     } catch (e) {
       err.textContent = "Network error — try again.";
     } finally {
-      btn.disabled = false; btn.textContent = "Verify & connect";
+      btn.disabled = false;
+      btn.textContent = "Verify & connect";
     }
   };
   btn.onclick = submit;
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submit();
+  });
 };
 
 window.connectBuiltinConnector = async function (provider) {

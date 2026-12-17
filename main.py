@@ -3799,7 +3799,12 @@ async def connect_builtin_connector(
         if not client_id:
             if provider in _TOKEN_PROVIDERS:
                 return JSONResponse(
-                    {"ok": False, "needs_token": True, "name": meta["name"], "provider": provider}
+                    {
+                        "ok": False,
+                        "needs_token": True,
+                        "name": meta["name"],
+                        "provider": provider,
+                    }
                 )
             return JSONResponse(
                 {
@@ -3885,7 +3890,10 @@ def _verify_builtin_token(provider: str, token: str):
             if r.status_code == 200:
                 return True, str(r.json().get("login") or "GitHub")
             if r.status_code in (401, 403):
-                return False, "GitHub rejected this token (wrong, expired or no access)."
+                return (
+                    False,
+                    "GitHub rejected this token (wrong, expired or no access).",
+                )
             return False, f"GitHub returned HTTP {r.status_code}."
         if provider == "slack":
             r = _http.post(
@@ -3897,7 +3905,10 @@ def _verify_builtin_token(provider: str, token: str):
             d = r.json()
             if d.get("ok"):
                 return True, str(d.get("team") or "Slack")
-            return False, f"Slack rejected this token ({str(d.get('error') or 'invalid')[:40]})."
+            return (
+                False,
+                f"Slack rejected this token ({str(d.get('error') or 'invalid')[:40]}).",
+            )
     except (requests.exceptions.RequestException, ValueError):
         return False, "Could not reach the provider to verify the token."
     return False, "Unknown connector."
@@ -3917,11 +3928,18 @@ async def connect_builtin_with_token(
         provider = req.provider
         meta = _BUILTIN_CONNECTORS.get(provider)
         if not meta or provider not in _TOKEN_PROVIDERS:
-            return JSONResponse({"ok": False, "error": "Unknown connector."}, status_code=400)
+            return JSONResponse(
+                {"ok": False, "error": "Unknown connector."}, status_code=400
+            )
         token, terr = _mcp_validate_token(req.token)
         if terr or not token:
-            return JSONResponse({"ok": False, "error": terr or "Paste the token first."}, status_code=400)
-        ok, who = await anyio.to_thread.run_sync(lambda: _verify_builtin_token(provider, token))
+            return JSONResponse(
+                {"ok": False, "error": terr or "Paste the token first."},
+                status_code=400,
+            )
+        ok, who = await anyio.to_thread.run_sync(
+            lambda: _verify_builtin_token(provider, token)
+        )
         if not ok:
             return JSONResponse({"ok": False, "error": who}, status_code=400)
         await _db(
@@ -3942,7 +3960,9 @@ async def connect_builtin_with_token(
             )
             .execute()
         )
-        return JSONResponse({"ok": True, "message": f"{meta['name']} connected ({who})."})
+        return JSONResponse(
+            {"ok": True, "message": f"{meta['name']} connected ({who})."}
+        )
     except Exception as e:
         _log_unexpected("Connectors builtin token", e)
         return JSONResponse(
