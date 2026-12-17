@@ -1277,6 +1277,9 @@ function _connectorActionButton(c) {
             <button onclick="deleteConnector('${c.id}')" title="Remove" style="${danger}">Remove</button>
         </div>`;
   }
+  if (c.status === "connected" && c.via === "gateway") {
+    return `<span title="Works through your Composio MCP. Catura shows a link the first time an app needs linking." style="${green}cursor:default;">Connected · Composio</span>`;
+  }
   if (c.status === "connected") {
     return `<button onclick="disconnectConnector('${c.id}', false)" style="${green}">Connected</button>`;
   }
@@ -1628,6 +1631,11 @@ window.connectBuiltinConnector = async function (provider) {
     const data = await resp.json();
     if (!data.ok) {
       showToast(`❌ ${data.error || "Could not connect"}`);
+      return;
+    }
+    if (data.via_gateway) {
+      showToast(`✓ ${data.message || "Works through your Composio MCP."}`);
+      _renderConnectorsPanel();
       return;
     }
     // noopener/noreferrer: the provider's pages never get a handle on this
