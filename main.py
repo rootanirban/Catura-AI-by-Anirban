@@ -2785,7 +2785,9 @@ def _mcp_prefer_native(active: list, prompt: str) -> list:
     )
     if hit:
         active = [
-            r for r in active if r.get("type") == "builtin" or not _gateway_connected([r])
+            r
+            for r in active
+            if r.get("type") == "builtin" or not _gateway_connected([r])
         ]
     return sorted(active, key=lambda r: r.get("type") != "builtin")
 
@@ -2811,9 +2813,7 @@ def _mcp_plain_context(results: list) -> str:
 def _mcp_results_fallback_text(results: list) -> str:
     """Last resort so the user ALWAYS gets a reply: show what the tools returned."""
     useful = [
-        r
-        for r in results
-        if r.get("ok") and not _mcp_is_discovery(r.get("tool"))
+        r for r in results if r.get("ok") and not _mcp_is_discovery(r.get("tool"))
     ]
     if not useful:
         failed = [r for r in results if not r.get("ok")]
