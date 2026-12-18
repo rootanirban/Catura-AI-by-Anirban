@@ -2166,10 +2166,11 @@ def _gmail_imap_call(row: dict, tool: str, args: dict):
             pass
 
 
-
 def _builtin_call(row: dict, tool: str, args: dict):
     """Runs one native built-in tool. Returns (text, is_error)."""
-    if tool in ("gmail_search", "gmail_read") and (_connector_token(row) or "").startswith("imap:"):
+    if tool in ("gmail_search", "gmail_read") and (
+        _connector_token(row) or ""
+    ).startswith("imap:"):
         return _gmail_imap_call(row, tool, args)
     g = "https://gmail.googleapis.com/gmail/v1/users/me"
     if tool == "gmail_search":
@@ -3955,7 +3956,7 @@ async def connect_builtin_connector(
             "access_type": "offline",
         }
         if provider in ("gmail", "google_drive"):
-            params["prompt"] = "consent"
+            params["prompt"] = "select_account consent"
         auth_url = (
             meta["authorize_url"]
             + "?"
@@ -3970,7 +3971,7 @@ async def connect_builtin_connector(
         )
 
 
-_TOKEN_PROVIDERS = {"github", "slack", "gmail"}
+_TOKEN_PROVIDERS = {"github", "slack"}
 
 
 class ConnectorBuiltinTokenRequest(_MemBaseModel):
@@ -4233,7 +4234,11 @@ async def connectors_oauth_callback(
             .execute()
         )
 
-        return _oauth_result_page(True, f"{meta['name']} connected!")
+        return _oauth_result_page(
+            True,
+            f"{meta['name']} connected successfully",
+            provider=meta.get("icon"),
+        )
     except Exception as e:
         _log_unexpected("Connectors OAuth callback", e)
         return _oauth_result_page(
@@ -4241,9 +4246,39 @@ async def connectors_oauth_callback(
         )
 
 
-_OAUTH_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Catura</title></head>
-<body style="background:#111;color:#eee;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
-<p>__ICON__ __TEXT__</p>
+_OAUTH_ICONS = {
+    "gmail": '<svg viewBox="0 0 48 48" width="44" height="44"><path fill="#fff" d="M6 12h36v26a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z"/><path fill="#ea4335" d="M6 12l18 14 18-14v-2a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2z"/><path fill="#c5221f" d="M6 12v26h6V19.5zM42 12v26h-6V19.5z"/><path fill="#fbbc04" d="M36 19.5V40h4a2 2 0 0 0 2-2V12z"/><path fill="#34a853" d="M12 19.5V40H8a2 2 0 0 1-2-2V12z"/></svg>',
+    "google_drive": '<svg viewBox="0 0 48 48" width="44" height="44"><path fill="#0066da" d="M7 36l4 7h26l4-7z"/><path fill="#00ac47" d="M17 5L3 30l4 6 14-24z"/><path fill="#ea4335" d="M31 5H17l14 25h14z" opacity=".0"/><path fill="#ffba00" d="M31 5l14 25-4 6L27 11z"/><path fill="#00832d" d="M17 5h14l-4 6H21z"/></svg>',
+    "slack": '<svg viewBox="0 0 48 48" width="44" height="44"><rect x="6" y="19" width="14" height="6" rx="3" fill="#36c5f0"/><rect x="19" y="6" width="6" height="14" rx="3" fill="#2eb67d"/><rect x="28" y="23" width="14" height="6" rx="3" fill="#ecb22e"/><rect x="23" y="28" width="6" height="14" rx="3" fill="#e01e5a"/></svg>',
+    "github": '<svg viewBox="0 0 16 16" width="44" height="44" fill="#fff"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>',
+}
+
+_OAUTH_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Catura</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d0d0d;color:#eee;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.card{width:min(440px,92vw);background:#181818;border:1px solid #2a2a2a;border-radius:18px;padding:34px 28px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.row{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:22px}
+.logo{width:68px;height:68px;border-radius:16px;background:#232323;border:1px solid #333;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.logo img{width:46px;height:46px;object-fit:contain;border-radius:10px}
+.link{display:flex;align-items:center;gap:6px}
+.dots{width:22px;border-top:2px dashed #3a3a3a}
+.tick{width:46px;height:46px;border-radius:50%;background:__TICKBG__;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;color:#fff;animation:pop .45s ease-out}
+@keyframes pop{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.15)}100%{transform:scale(1);opacity:1}}
+h1{font-size:19px;margin:0 0 8px}
+p{margin:0;color:#9a9a9a;font-size:13.5px;line-height:1.5}
+.small{margin-top:18px;font-size:12px;color:#6d6d6d}
+</style></head>
+<body><div class="card">
+<div class="row">
+  <div class="logo">__PROVIDER_ICON__</div>
+  <div class="link"><span class="dots"></span><div class="tick">__ICON__</div><span class="dots"></span></div>
+  <div class="logo"><img src="/static/logos.png" alt="Catura"></div>
+</div>
+<h1>__TEXT__</h1>
+<p>__SUB__</p>
+<p class="small">This window will close automatically.</p>
+</div>
 <script nonce="__NONCE__">
 (function () {
   var result = __RESULT__;
@@ -4251,14 +4286,15 @@ _OAUTH_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><titl
   try { if (window.opener) window.opener.postMessage(result, window.location.origin); } catch (e) {}
   // The opener may have been opened with noopener; BroadcastChannel is same-origin by design.
   try { var bc = new BroadcastChannel("catura_connector"); bc.postMessage(result); bc.close(); } catch (e) {}
-  setTimeout(function () { window.close(); }, 1200);
+  setTimeout(function () { window.close(); }, 3500);
 })();
 </script>
 </body></html>"""
 
 
-def _oauth_result_page(ok: bool, message: str):
-    """Tiny HTML page that reports the result to the app window and closes itself.
+def _oauth_result_page(ok: bool, message: str, provider: str | None = None):
+    """Result page shown in the OAuth popup: [app logo] ✓ [Catura logo], then reports
+    the result to the app window and closes itself.
 
     `message` is escaped for the HTML body AND hardened for the inline script
     (json.dumps does NOT escape '<', '>' or '&', so a '</script>' inside the
@@ -4279,20 +4315,30 @@ def _oauth_result_page(ok: bool, message: str):
         .replace("\u2029", "\\u2029")
     )
     nonce = secrets.token_urlsafe(16)
+    icon_svg = _OAUTH_ICONS.get(provider or "", "")  # fixed server-side markup only
+    sub = (
+        "Your account is linked. Catura can now use it when you ask."
+        if ok
+        else "Close this window and try again from Connectors."
+    )
     html_doc = (
-        _OAUTH_PAGE_TEMPLATE.replace("__ICON__", "✓" if ok else "✗")
+        _OAUTH_PAGE_TEMPLATE.replace("__PROVIDER_ICON__", icon_svg)
+        .replace("__TICKBG__", "#10a37f" if ok else "#d0453f")
+        .replace("__ICON__", "✓" if ok else "✗")
         .replace("__TEXT__", _html_escape(message, quote=True))
+        .replace("__SUB__", sub)
         .replace("__NONCE__", nonce)
         .replace("__RESULT__", result_json)
     )
     return HTMLResponse(
         html_doc,
         headers={
-            # Strict page-level CSP: only our nonce'd inline script may run.
+            # Strict page-level CSP: only our nonce'd inline script may run; images
+            # only from our own origin (the Catura logo).
             "Content-Security-Policy": (
                 f"default-src 'none'; script-src 'nonce-{nonce}'; "
-                "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; "
-                "frame-ancestors 'none'"
+                "style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; "
+                "form-action 'none'; frame-ancestors 'none'"
             ),
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
