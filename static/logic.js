@@ -1617,6 +1617,12 @@ window.openMcpToolsModal = async function (connectorId) {
 // The pasted token is verified LIVE by the server before the connector turns
 // green, so "Connected" always means a real, working connection.
 const _TOKEN_HELP = {
+  gmail: {
+    label: "Google App Password (16 characters)",
+    placeholder: "abcd efgh ijkl mnop",
+    steps:
+      'Turn on <b>2-Step Verification</b> at myaccount.google.com/security, then open <b>myaccount.google.com/apppasswords</b>, create an app password named "Catura" and copy the 16 characters. Enter your Gmail address and that password below.',
+  },
   github: {
     label: "GitHub personal access token",
     placeholder: "ghp_… or github_pat_…",
@@ -1643,6 +1649,9 @@ window.openBuiltinTokenModal = function (provider, name) {
     <div style="width:min(460px,100%);background:var(--bg-surface,#1a1a1a);border:1px solid var(--border,#333);border-radius:14px;padding:22px;color:var(--text-primary,#e5e5e5);font-size:13px;line-height:1.5;">
       <div style="font-size:16px;font-weight:600;margin-bottom:6px;">Connect ${name}</div>
       <div style="color:var(--text-muted,#999);margin-bottom:12px;">${h.steps}</div>
+      ${provider === "gmail" ? `<label style="display:block;margin-bottom:6px;font-weight:600;">Gmail address</label>
+      <input id="builtinEmailInput" type="email" autocomplete="off" spellcheck="false" placeholder="you@gmail.com"
+        style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:10px;background:var(--bg-surface2,#242424);border:1px solid var(--border,#333);border-radius:8px;color:inherit;font-size:13px;">` : ""}
       <label style="display:block;margin-bottom:6px;font-weight:600;">${h.label}</label>
       <input id="builtinTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="${h.placeholder}"
         style="width:100%;box-sizing:border-box;padding:10px;background:var(--bg-surface2,#242424);border:1px solid var(--border,#333);border-radius:8px;color:inherit;font-size:13px;">
@@ -1682,7 +1691,7 @@ window.openBuiltinTokenModal = function (provider, name) {
       const resp = await fetch("/api/connectors/builtin/token", {
         method: "POST",
         headers,
-        body: JSON.stringify({ provider, token }),
+        body: JSON.stringify({ provider, token, email: wrap.querySelector("#builtinEmailInput")?.value.trim() || "" }),
       });
       const data = await resp.json().catch(() => ({}));
       if (!data.ok) {

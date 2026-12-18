@@ -2065,8 +2065,112 @@ def _gmail_body_text(payload: dict) -> str:
     return re.sub(r"[ \t]+", " ", walk(payload)).strip()
 
 
+# ── Gmail over IMAP with a Google App Password (no Google Cloud project needed) ──
+def _gmail_imap_open(token: str):
+    import imaplib
+
+    _, addr, pw = token.split(":", 2)
+    M = imaplib.IMAP4_SSL("imap.gmail.com", 993, timeout=20)
+    M.login(addr, pw)
+    return M, addr
+
+
+def _gmail_imap_verify(token: str):
+    import imaplib
+
+    try:
+        M, addr = _gmail_imap_open(token)
+        try:
+            M.logout()
+        except Exception:
+            pass
+        return True, addr
+    except imaplib.IMAP4.error:
+        return False, (
+            "Gmail rejected the login. Use a 16-character App Password (not your normal "
+            "password), and make sure 2-Step Verification is on for that Google account."
+        )
+    except OSError:
+        return False, "Could not reach Gmail to verify the login."
+
+
+def _gmail_imap_select(M):
+    """Prefer 'All Mail' (so search sees everything); fall back to INBOX."""
+    typ, _ = M.select('"[Gmail]/All Mail"', readonly=True)
+    if typ != "OK":
+        M.select("INBOX", readonly=True)
+
+
+def _gmail_imap_call(row: dict, tool: str, args: dict):
+    import imaplib
+    import email as _email
+    from email import policy
+
+    try:
+        M, _addr = _gmail_imap_open(_connector_token(row) or "")
+    except imaplib.IMAP4.error:
+        raise McpError("The Gmail App Password was rejected.", 401, auth=True)
+    except OSError:
+        raise McpError("Could not reach Gmail.")
+
+    def raw_of(data):
+        raw = b""
+        for part in data or []:
+            if isinstance(part, tuple):
+                raw = part[1]
+        return raw
+
+    try:
+        _gmail_imap_select(M)
+        if tool == "gmail_search":
+            n = _bi_int(args.get("max_results"), 5)
+            q = _bi_str(args.get("query"), 200).encode("ascii", "ignore").decode()
+            q = q or "in:inbox"
+            q = q.replace("\\", " ").replace('"', " ")
+            typ, data = M.uid("SEARCH", "X-GM-RAW", f'"{q}"')
+            uids = data[0].split() if typ == "OK" and data and data[0] else []
+            lines = []
+            for u in uids[-n:][::-1]:
+                typ, d = M.uid(
+                    "FETCH", u, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])"
+                )
+                msg = _email.message_from_bytes(raw_of(d), policy=policy.default)
+                lines.append(
+                    f"id={u.decode()} | from={msg.get('From', '?')} | date={msg.get('Date', '?')} | "
+                    f"subject={msg.get('Subject', '(no subject)')}"
+                )
+            return ("\n".join(lines) or "No messages found."), False
+        if tool == "gmail_read":
+            uid = re.sub(r"\D", "", _bi_str(args.get("message_id"), 20))
+            if not uid:
+                return "message_id is required.", True
+            typ, d = M.uid("FETCH", uid, "(BODY.PEEK[])")
+            raw = raw_of(d)
+            if not raw:
+                return "Message not found.", True
+            msg = _email.message_from_bytes(raw, policy=policy.default)
+            part = msg.get_body(preferencelist=("plain", "html"))
+            text = part.get_content() if part else ""
+            if part is not None and part.get_content_type() == "text/html":
+                text = re.sub(r"<[^>]+>", " ", text)
+            text = re.sub(r"[ \t]+", " ", text).strip()
+            return (
+                f"From: {msg.get('From', '?')}\nTo: {msg.get('To', '?')}\n"
+                f"Date: {msg.get('Date', '?')}\nSubject: {msg.get('Subject', '')}\n\n{text[:6000]}"
+            ), False
+        return "Unknown tool.", True
+    finally:
+        try:
+            M.logout()
+        except Exception:
+            pass
+
+
+
 def _builtin_call(row: dict, tool: str, args: dict):
     """Runs one native built-in tool. Returns (text, is_error)."""
+    if tool in ("gmail_search", "gmail_read") and (_connector_token(row) or "").startswith("imap:"):
+        return _gmail_imap_call(row, tool, args)
     g = "https://gmail.googleapis.com/gmail/v1/users/me"
     if tool == "gmail_search":
         n = _bi_int(args.get("max_results"), 5)
@@ -3866,16 +3970,19 @@ async def connect_builtin_connector(
         )
 
 
-_TOKEN_PROVIDERS = {"github", "slack"}
+_TOKEN_PROVIDERS = {"github", "slack", "gmail"}
 
 
 class ConnectorBuiltinTokenRequest(_MemBaseModel):
     provider: str
     token: str
+    email: str = ""  # Gmail address (Gmail App Password login)
 
 
 def _verify_builtin_token(provider: str, token: str):
     """Calls the provider with the token. Returns (ok, who_or_error)."""
+    if provider == "gmail":
+        return _gmail_imap_verify(token)
     try:
         if provider == "github":
             r = _http.get(
@@ -3931,12 +4038,20 @@ async def connect_builtin_with_token(
             return JSONResponse(
                 {"ok": False, "error": "Unknown connector."}, status_code=400
             )
-        token, terr = _mcp_validate_token(req.token)
+        token, terr = _mcp_validate_token(re.sub(r"\s+", "", req.token or ""))
         if terr or not token:
             return JSONResponse(
                 {"ok": False, "error": terr or "Paste the token first."},
                 status_code=400,
             )
+        if provider == "gmail":
+            addr = (req.email or "").strip()
+            if not re.fullmatch(r"[^@\s:]{1,64}@[^@\s:]{1,255}", addr):
+                return JSONResponse(
+                    {"ok": False, "error": "Enter your full Gmail address."},
+                    status_code=400,
+                )
+            token = f"imap:{addr}:{token}"
         ok, who = await anyio.to_thread.run_sync(
             lambda: _verify_builtin_token(provider, token)
         )
