@@ -277,12 +277,12 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
         }
         model_pools = {
             "dagr": [
-                "meta/muse-ember-1.1:free",
+                "particle-ai/particle-1:free",
                 "baidu/ernie-5.5-flash-preview:free",
             ],
             "apep": [
                 "baidu/ernie-5.5-flash-preview:free",
-                "meta/muse-ember-1.1:free",
+                "particle-ai/particle-1:free",
             ],
             "sambhav": [],  # Routed via Groq API (qwen/qwen3.8-27b) — see call_sambhav_groq_stream()
             "nivo": [],  # Routed via Groq API (GROQ_API_KEY) — see generate_nivo()
