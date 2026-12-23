@@ -3,7 +3,7 @@
 // Drop this file into your /static/ folder, then add ONE line
 // to index.html  BEFORE  logic.js loads:
 //
-//   <script src="static/live-sync.js?v=1.0"></script>
+//   <script src="static/js/live-sync.js?v=1.0"></script>
 //
 // That's the only change needed in index.html.
 // No changes to logic.js, style.css, or main.py required.

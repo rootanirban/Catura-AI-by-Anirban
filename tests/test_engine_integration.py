@@ -3,10 +3,15 @@ from unittest.mock import MagicMock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-import answer_engine as ae, self_improve as si
+from app.services.answering import answer_engine as ae, self_improve as si
 import requests
 
-src = open(os.path.join(ROOT, "main.py"), encoding="utf-8").read().replace("\r\n", "\n")
+import glob
+
+src = "\n\n".join(
+    open(p, encoding="utf-8").read().replace("\r\n", "\n")
+    for p in sorted(glob.glob(os.path.join(ROOT, "app", "**", "*.py"), recursive=True))
+)
 tree = ast.parse(src)
 
 

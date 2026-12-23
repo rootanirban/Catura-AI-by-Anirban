@@ -2,8 +2,8 @@ import sys, json
 import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import answer_engine as ae
-from answer_engine import *
+from app.services.answering import answer_engine as ae
+from app.services.answering.answer_engine import *
 
 ok = lambda m: print("  OK", m)
 

@@ -2,7 +2,7 @@
    CATURA HOTFIX LAYER  v1.0
    Drop-in, additive, non-destructive.
    Load AFTER every other script:
-     <script src="static/catura-fixes.js?v=0.0.524"></script>
+     <script src="static/js/catura-fixes.js?v=0.0.524"></script>
    Fixes: BUG-002, 003, 004(partial), 007, 009, 013, 014,
           017, 020, 033, 036
    ============================================================ */

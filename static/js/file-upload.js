@@ -1,6 +1,6 @@
 // ============================
 // 📎 CATURA AI — FILE UPLOAD SYSTEM v3
-// static/file-upload.js
+// static/js/file-upload.js
 // ============================
 
 "use strict";

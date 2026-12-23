@@ -20,3 +20,4 @@ httpx
 #   FIRECRAWL_API_KEY   → https://firecrawl.dev (free tier)
 #   COHERE_API_KEY      → https://cohere.com (1000 free reranks/month)
 #   TAVILY_API_KEY      → https://tavily.com (already set)
+cryptography

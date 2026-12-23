@@ -5,8 +5,8 @@ const CACHE_NAME = `catura-ai-v${CACHE_VERSION}`;
 const FILES_TO_CACHE = [
   "/",
   "/index.html?v=3.0.0",
-  "/static/logic.js?v=3.0.0",
-  "/static/style.css?v=3.0.0",
+  "/static/js/logic.js?v=3.0.0",
+  "/static/css/style.css?v=3.0.0",
   "/static/logo.png",
   "/manifest.json",
 ];

@@ -12021,7 +12021,7 @@ body.code-artifact-resizing .code-artifact-resize-handle::after {
 
 /* ==========================================================================
    FREEBUFF-STYLE UI, part 2 — top bar, modes, slash menu, mic, mascot,
-   chat list, status. Pairs with static/home-ui.js. Keep this block LAST.
+   chat list, status. Pairs with static/js/home-ui.js. Keep this block LAST.
    ========================================================================== */
 
 [hidden] {
@@ -13077,7 +13077,7 @@ body[data-mode="chat"] .model-dropdown {
 /* ============================================================
    CATURA HOTFIX STYLES v1.0
    Load AFTER style.css:
-   <link rel="stylesheet" href="static/catura-fixes.css?v=0.0.524">
+   <link rel="stylesheet" href="static/css/catura-fixes.css?v=0.0.524">
    Fixes: BUG-022, 023, 024, 025, 027, 028, 037
    ============================================================ */
 
