@@ -1,4 +1,5 @@
 """api.location (split from the original main.py)."""
+
 from fastapi import Request, Depends
 from fastapi.responses import JSONResponse
 import requests

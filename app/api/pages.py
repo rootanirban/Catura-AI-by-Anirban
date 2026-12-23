@@ -1,4 +1,5 @@
 """api.pages (split from the original main.py)."""
+
 from app.core.config import PAGES_DIR, PUBLIC_DIR
 from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse

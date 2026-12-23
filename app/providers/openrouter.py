@@ -1,4 +1,5 @@
 """providers.openrouter (split from the original main.py)."""
+
 import requests
 from app.core.security import (
     APP_URL,
@@ -11,7 +12,6 @@ from app.core.config import (
     _log_unexpected,
     logger,
 )
-
 
 # ============================================================
 # 🎚️ EFFORT LEVEL — per-model capability table

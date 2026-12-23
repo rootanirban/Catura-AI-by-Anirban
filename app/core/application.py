@@ -1,4 +1,5 @@
 """core.application (split from the original main.py)."""
+
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles

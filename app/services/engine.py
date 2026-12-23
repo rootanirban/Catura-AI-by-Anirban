@@ -1,4 +1,5 @@
 """services.engine (split from the original main.py)."""
+
 import threading
 import requests
 import os
@@ -33,7 +34,6 @@ from app.core.application import (
 from app.services.tools.context import (
     build_tool_context,
 )
-
 
 # ============================================================
 # 🧠 ANSWER ENGINE — understand → act → draft → verify → correct

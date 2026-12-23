@@ -1,4 +1,5 @@
 """api.privacy (split from the original main.py)."""
+
 from app.core.config import PUBLIC_DIR
 from fastapi import Request, Depends
 from fastapi.responses import FileResponse, JSONResponse

@@ -1,4 +1,5 @@
 """api.account (split from the original main.py)."""
+
 from fastapi import Request, Depends
 from fastapi.responses import JSONResponse
 import os
@@ -24,7 +25,6 @@ from app.core.application import (
 from app.services.files import (
     app,
 )
-
 
 # ============================================================
 # ✅ DELETE ACCOUNT ENDPOINT

@@ -1,4 +1,5 @@
 """api.search (split from the original main.py)."""
+
 from fastapi import Request
 from app.core.security import (
     _db,
