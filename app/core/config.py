@@ -1,11 +1,14 @@
 """core.config (split from the original main.py)."""
+
 import requests
 import os
 import logging
-
+from app.services.agent_core import RetrySession
 
 # Project root (the folder that holds static/ and web/).
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PROJECT_ROOT = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 PAGES_DIR = os.path.join(PROJECT_ROOT, "web", "pages")
 PUBLIC_DIR = os.path.join(PROJECT_ROOT, "web", "public")
 
@@ -81,7 +84,7 @@ def _log_unexpected(context: str, exc: Exception) -> None:
 # `_http.get(...)` / `_http.post(...)` / `_http.delete(...)` instead.
 # `requests.exceptions.*` references are untouched — those are exception
 # classes, not calls, and stay on the `requests` module itself.
-_http = requests.Session()
+_http = RetrySession()
 
 
 _http.headers.update({"User-Agent": "CaturaAI/1.0"})

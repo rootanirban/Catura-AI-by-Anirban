@@ -8,6 +8,7 @@ import uuid
 import json
 import time
 from app.services.answering import self_improve as si
+from app.services.agent_core import agent_rules, clean_history
 from app.providers.fable import (
     BANSOS_MAX_LEGS,
     BANSOS_MAX_TOOL_ROUNDS,
@@ -222,8 +223,11 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
         # In ghost mode the frontend owns the sliding window (max 12 exchanges).
         # We rebuild a temporary list just for this request and never write it back.
         if ghost_mode:
-            active_memory = list(ghost_history)  # previous turns sent by frontend
+            active_memory = clean_history(
+                list(ghost_history)
+            )  # previous turns sent by frontend
         else:
+            user_memory[mem_key] = clean_history(user_memory[mem_key])
             active_memory = user_memory[mem_key]
 
         # ── FILE CONTENT INJECTION ─────────────────────────────────────────
@@ -913,6 +917,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
             system_prompt = system_prompt + build_skill_context(matched_skills)
         # ── 🎓 SELF-IMPROVE Step 6: approved lessons learned from past mistakes ──
         system_prompt = system_prompt + await _db(si.lessons_block, _supabase_admin)
+        system_prompt = system_prompt + agent_rules(prompt, active_memory)
         # Memory / skills / lessons are appended to `system_prompt` only, but several model
         # branches (glm, gpt6_luna, mercury3, cohere_plus, fable52, muse_glimmer, nivo) build
         # their prompt from `system_prompts[...]` and never saw them. Share the extras with
@@ -2390,6 +2395,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                     yield f"data: {sp}\n\n"
 
             consecutive_fail = 0
+            empty_replies = 0
             while handoffs < MAX_HANDOFFS:
                 current_model = model_pool[pool_index % len(model_pool)]
                 logger.info(
@@ -2516,6 +2522,10 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                     logger.warning(
                         f"⚠️ [{current_model}] returned empty — switching model"
                     )
+                if not full_reply.strip():
+                    empty_replies += 1
+                    if empty_replies >= 3:  # stop re-billing a request that stays empty
+                        break
 
                 pool_index += 1
                 handoffs += 1

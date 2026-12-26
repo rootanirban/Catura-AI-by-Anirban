@@ -175,7 +175,7 @@ def call_openrouter_stream(
                 "model": model_id,
                 "messages": messages,
                 "stream": True,
-                "temperature": 1.0,
+                "temperature": 0.6,
                 "max_completion_tokens": 33000,
                 "max_tokens": 33000,  # optional compatibility
                 **(
