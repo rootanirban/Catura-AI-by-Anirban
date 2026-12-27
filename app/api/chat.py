@@ -925,7 +925,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
         if system_prompt.startswith(_persona_base) and len(system_prompt) > len(
             _persona_base
         ):
-            _prompt_extras = system_prompt[len(_persona_base) :]
+            _prompt_extras = system_prompt[len(_persona_base):]
             system_prompts = {k: v + _prompt_extras for k, v in system_prompts.items()}
         # ─────────────────────────────────────────────────────────────────────
         # ── 🔌 MCP CONNECTORS ────────────────────────────────────────────────
