@@ -3,7 +3,6 @@
 from fastapi import Request, Depends
 from fastapi.responses import JSONResponse
 import requests
-from datetime import timezone
 from app.api.privacy import (
     _CoarseCoords,
     _client_ip,

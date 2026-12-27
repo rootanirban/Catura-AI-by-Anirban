@@ -13,7 +13,6 @@ from pydantic import BaseModel as _BaseModel
 from typing import Optional as _Optional, List as _List, Any as _Any, Dict as _Dict
 from datetime import datetime as _dt
 from app.core.application import (
-    BASE_DIR,
     _supabase_admin,
     limiter,
     supabase,
