@@ -5,9 +5,6 @@ from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse
 import os
 from urllib.parse import urlparse
-from app.core.application import (
-    BASE_DIR,
-)
 from app.core.security import (
     _CSP_MODE,
     _csp_cache,
