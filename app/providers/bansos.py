@@ -47,9 +47,6 @@ from app.core.config import (
     _log_unexpected,
     logger,
 )
-from app.services.mcp.client import (
-    ping,
-)
 from app.services.tools.live_data import (
     tool_clock,
     tool_finance,
@@ -363,7 +360,7 @@ def _bansos_pick_effort(prof, value):
     if value not in order:
         return None
     i = order.index(value)
-    for v in list(reversed(order[:i])) + order[i + 1 :]:
+    for v in list(reversed(order[:i])) + order[i + 1:]:
         if v not in prof["bad_efforts"]:
             return v
     return None
@@ -705,7 +702,7 @@ class _BansosThinkSplitter:
             if idx != -1:
                 if idx:
                     out.append((self._kind(), self.buf[:idx]))
-                self.buf = self.buf[idx + len(tag) :]
+                self.buf = self.buf[idx + len(tag):]
                 self.inside = not self.inside
                 continue
             keep = 0  # hold back a possible half-received tag
@@ -717,7 +714,7 @@ class _BansosThinkSplitter:
             emit = self.buf[: len(self.buf) - keep] if keep else self.buf
             if emit:
                 out.append((self._kind(), emit))
-            self.buf = self.buf[len(emit) :]
+            self.buf = self.buf[len(emit):]
             return out
 
     def flush(self):
@@ -831,7 +828,8 @@ def _bansos_log_leg(prof, resp, served, finish, think_chars, answer_chars, delta
         f"reasoning_chars={think_chars} answer_chars={answer_chars} "
         f"delta_keys={sorted(delta_keys)} sent_fields={getattr(resp, '_bansos_fields', None)}"
     )
-    norm = lambda x: re.sub(r"[^a-z0-9]", "", str(x).lower())
+    def norm(x):
+        return re.sub(r"[^a-z0-9]", "", str(x).lower())
     if (
         served
         and norm(prof["model_id"]) not in norm(served)
