@@ -1,6 +1,5 @@
 """core.config (split from the original main.py)."""
 
-import requests
 import os
 import logging
 from app.services.agent_core import RetrySession
@@ -118,12 +117,6 @@ def set_session_cookie(response, session_id: str) -> None:
 
 # ── Production Search Engine (Tavily + Serper + Firecrawl + Cohere) ──────────
 try:
-    from app.services.search.web_search_engine import (
-        run_production_search,
-        build_production_search_context,
-        build_production_sources_payload,
-    )
-
     PRODUCTION_SEARCH_ENABLED = True
     logger.info(
         "✅ [Search] Production search engine loaded (Tavily + Serper + Firecrawl + Cohere)"

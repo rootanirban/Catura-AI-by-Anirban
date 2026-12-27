@@ -3,13 +3,8 @@ import requests
 import re
 from duckduckgo_search import DDGS
 from app.services.search.wiki import search_wikipedia
-from app.core.config import (
-    PRODUCTION_SEARCH_ENABLED,
-    _http,
-    _log_unexpected,
-    logger,
-    run_production_search,
-)
+from app.core.config import PRODUCTION_SEARCH_ENABLED, _http, _log_unexpected, logger
+from app.services.search.web_search_engine import run_production_search
 from app.core.security import (
     TAVILY_API_KEY,
 )

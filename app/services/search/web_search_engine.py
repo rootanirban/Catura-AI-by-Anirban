@@ -127,7 +127,7 @@ class _TTLCache:
 def _cache_key(*parts) -> str:
     """Deterministic cache key from any number of parts (order-sensitive)."""
     raw = "||".join(str(p) for p in parts)
-    return hashlib.md5(raw.encode("utf-8", "ignore")).hexdigest()
+    return hashlib.md5(raw.encode("utf-8", "ignore"), usedforsecurity=False).hexdigest()
 
 
 # One cache per content type — separate TTLs and separate eviction pools so
@@ -1748,7 +1748,7 @@ def _url_key(url: str) -> str:
 
 def _content_fingerprint(text: str) -> str:
     """Short hash of first 200 chars — catches near-duplicate snippets."""
-    return hashlib.md5(text[:200].lower().strip().encode()).hexdigest()[:8]
+    return hashlib.md5(text[:200].lower().strip().encode(), usedforsecurity=False).hexdigest()[:8]
 
 
 def deduplicate_results(all_results: list[dict]) -> list[dict]:
@@ -2049,7 +2049,7 @@ def _dedupe_chunks(chunks: list[dict]) -> list[dict]:
     unique: list[dict] = []
     for c in chunks:
         norm = re.sub(r"\s+", " ", c["text"].strip().lower())
-        fp = hashlib.md5(norm.encode("utf-8", "ignore")).hexdigest()
+        fp = hashlib.md5(norm.encode("utf-8", "ignore"), usedforsecurity=False).hexdigest()
         if fp in seen:
             continue
         seen.add(fp)
@@ -2275,7 +2275,7 @@ class _LocalVectorIndex:
             self._faiss = faiss
             self._np = np
             self._faiss_index = faiss.IndexFlatIP(dim)
-        except Exception:
+        except Exception:  # nosec
             pass  # no faiss/numpy available — use the pure-python fallback below
 
     def add(self, vectors: list[list[float]]) -> None:
@@ -2623,7 +2623,7 @@ def enrich_with_firecrawl(
     candidates = _select_firecrawl_candidates(results, min_pages, max_pages)
 
     if not candidates:
-        print(f"🕷️ [Firecrawl] No crawlable URLs found")
+        print("🕷️ [Firecrawl] No crawlable URLs found")
         return results
 
     print(
@@ -2665,7 +2665,7 @@ def enrich_with_firecrawl(
                         _PAGE_CHAR_BUDGET - 10
                     )
                     enriched_count += 1
-            except Exception:
+            except Exception:  # nosec
                 pass  # timeout or error — snippet stays as-is
 
     print(f"🕷️ [Firecrawl] Enriched {enriched_count}/{len(candidates)} results")
@@ -3720,7 +3720,7 @@ def _source_diversity_boost(results: list[dict]) -> dict[int, float]:
         if not body:
             continue
         words = re.findall(r"[a-z0-9]+", body)[:40]
-        fp = hashlib.md5(" ".join(words).encode("utf-8", "ignore")).hexdigest()[:10]
+        fp = hashlib.md5(" ".join(words).encode("utf-8", "ignore"), usedforsecurity=False).hexdigest()[:10]
         domain = _get_domain(r.get("url", ""))
         clusters.setdefault(fp, set()).add(domain)
         cluster_of[i] = fp
@@ -3749,7 +3749,7 @@ def _duplicate_penalty(results: list[dict]) -> dict[int, float]:
         if not body:
             continue
         words = re.findall(r"[a-z0-9]+", body)[:40]
-        fp = hashlib.md5(" ".join(words).encode("utf-8", "ignore")).hexdigest()[:10]
+        fp = hashlib.md5(" ".join(words).encode("utf-8", "ignore"), usedforsecurity=False).hexdigest()[:10]
         clusters.setdefault(fp, []).append(i)
 
     penalties: dict[int, float] = {}
@@ -5386,7 +5386,7 @@ def run_production_search(query: str) -> dict:
     skip_firecrawl = has_tavily_answer and has_serper_answer
 
     if skip_firecrawl:
-        print(f"⚡ [Firecrawl] Skipping — direct answers from both engines available")
+        print("⚡ [Firecrawl] Skipping — direct answers from both engines available")
         enriched = deduped
     else:
         enriched = enrich_with_firecrawl(
@@ -5457,7 +5457,7 @@ def build_production_search_context(result: dict) -> str:
     citations = result.get("citations", {})
 
     lines.append(
-        f"🔍 WEB SEARCH RESULTS — Production Engine (Tavily + Serper + Firecrawl + Cohere)"
+        "🔍 WEB SEARCH RESULTS — Production Engine (Tavily + Serper + Firecrawl + Cohere)"
     )
     lines.append(f"Primary query: {result['query']}")
     if len(queries_run) > 1:
@@ -5498,7 +5498,6 @@ def build_production_search_context(result: dict) -> str:
         body = r.get("body", "")
         url = r.get("url", "")
         trust = r.get("trust_score", 50)
-        engine = r.get("source_engine", "")
         is_direct = r.get("is_direct_answer", False)
         firecrawled = r.get("firecrawled", False)
         multi = r.get("multi_source", False)

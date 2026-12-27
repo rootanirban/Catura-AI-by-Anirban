@@ -1,7 +1,6 @@
 """services.tools.live_data (split from the original main.py)."""
 import requests
 import re
-from datetime import datetime, timezone
 from app.core.security import (
     ALPHAVANTAGE_KEY,
     CRICAPI_KEY,
@@ -849,7 +848,8 @@ def _yahoo_fetch_price(ticker: str, display_name: str) -> dict | None:
         sign = "+" if change >= 0 else ""
 
         sym_prefix = "₹" if currency == "INR" else ("$" if currency == "USD" else "")
-        fmt = lambda v: f"{sym_prefix}{v:,.2f}" if v else "N/A"
+        def fmt(v):
+            return f"{sym_prefix}{v:,.2f}" if v else "N/A"
 
         return {
             "tool": "finance",

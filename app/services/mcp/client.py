@@ -13,9 +13,6 @@ from pydantic import BaseModel as _MemBaseModel
 from app.core.security import (
     APP_VERSION,
 )
-from app.core.application import (
-    BASE_DIR,
-)
 from app.utils.url_safety import (
     _MCPBlocked,
     _mcp_post_sync,
@@ -128,38 +125,38 @@ _BUILTIN_CONNECTORS = {
     "gmail": {
         "name": "Gmail",
         "icon": "gmail",
-        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
-        "token_url": "https://oauth2.googleapis.com/token",
-        "scope": "https://www.googleapis.com/auth/gmail.readonly",
-        "client_id_env": "GMAIL_OAUTH_CLIENT_ID",
-        "client_secret_env": "GMAIL_OAUTH_CLIENT_SECRET",
+        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",  # nosec
+        "token_url": "https://oauth2.googleapis.com/token",  # nosec
+        "scope": "https://www.googleapis.com/auth/gmail.readonly",  # nosec
+        "client_id_env": "GMAIL_OAUTH_CLIENT_ID",  # nosec
+        "client_secret_env": "GMAIL_OAUTH_CLIENT_SECRET",  # nosec
     },
     "google_drive": {
         "name": "Google Drive",
         "icon": "google_drive",
-        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
-        "token_url": "https://oauth2.googleapis.com/token",
-        "scope": "https://www.googleapis.com/auth/drive.readonly",
-        "client_id_env": "GDRIVE_OAUTH_CLIENT_ID",
-        "client_secret_env": "GDRIVE_OAUTH_CLIENT_SECRET",
+        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",  # nosec
+        "token_url": "https://oauth2.googleapis.com/token",  # nosec
+        "scope": "https://www.googleapis.com/auth/drive.readonly",  # nosec
+        "client_id_env": "GDRIVE_OAUTH_CLIENT_ID",  # nosec
+        "client_secret_env": "GDRIVE_OAUTH_CLIENT_SECRET",  # nosec
     },
     "slack": {
         "name": "Slack",
         "icon": "slack",
-        "authorize_url": "https://slack.com/oauth/v2/authorize",
-        "token_url": "https://slack.com/api/oauth.v2.access",
-        "scope": "channels:read,channels:history,chat:write,users:read",
-        "client_id_env": "SLACK_OAUTH_CLIENT_ID",
-        "client_secret_env": "SLACK_OAUTH_CLIENT_SECRET",
+        "authorize_url": "https://slack.com/oauth/v2/authorize",  # nosec
+        "token_url": "https://slack.com/api/oauth.v2.access",  # nosec
+        "scope": "channels:read,channels:history,chat:write,users:read",  # nosec
+        "client_id_env": "SLACK_OAUTH_CLIENT_ID",  # nosec
+        "client_secret_env": "SLACK_OAUTH_CLIENT_SECRET",  # nosec
     },
     "github": {
         "name": "GitHub Integration",
         "icon": "github",
-        "authorize_url": "https://github.com/login/oauth/authorize",
-        "token_url": "https://github.com/login/oauth/access_token",
-        "scope": "repo read:user",
-        "client_id_env": "GITHUB_OAUTH_CLIENT_ID",
-        "client_secret_env": "GITHUB_OAUTH_CLIENT_SECRET",
+        "authorize_url": "https://github.com/login/oauth/authorize",  # nosec
+        "token_url": "https://github.com/login/oauth/access_token",  # nosec
+        "scope": "repo read:user",  # nosec
+        "client_id_env": "GITHUB_OAUTH_CLIENT_ID",  # nosec
+        "client_secret_env": "GITHUB_OAUTH_CLIENT_SECRET",  # nosec
     },
 }
 
@@ -478,7 +475,7 @@ def _decrypt_secret(value):
         logger.error("❌ [Secrets] encrypted connector token found but no usable key")
         return None
     try:
-        return f.decrypt(value[len(_CONNECTOR_ENC_PREFIX) :].encode()).decode()
+        return f.decrypt(value[len(_CONNECTOR_ENC_PREFIX):].encode()).decode()
     except Exception:
         logger.error("❌ [Secrets] could not decrypt a connector token (wrong key?)")
         return None

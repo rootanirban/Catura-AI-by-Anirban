@@ -128,7 +128,7 @@ def _ext(url: str) -> str:
     """Return lowercase extension from a URL path, no dot."""
     path = url.split("?")[0].rstrip("/")
     dot = path.rfind(".")
-    return path[dot + 1 :].lower() if dot != -1 else ""
+    return path[dot + 1:].lower() if dot != -1 else ""
 
 
 # ── SSRF protection for user-supplied file URLs ───────────────────────────────

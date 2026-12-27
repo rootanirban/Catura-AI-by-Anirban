@@ -178,7 +178,7 @@ def extract_json(text: str):
         i, j = text.find(opener), text.rfind(closer)
         if i != -1 and j > i:
             try:
-                return json.loads(text[i : j + 1])
+                return json.loads(text[i:j + 1])
             except json.JSONDecodeError:
                 continue
     return None
@@ -318,7 +318,7 @@ def distill_lessons(bad_turns: list[dict]) -> list[str]:
     if not bad_turns:
         return []
     examples = "\n\n".join(
-        f"[{i+1}] Q: {_clean(t.get('prompt'), 400)}\n    A: {_clean(t.get('response'), 500)}\n"
+        f"[{i + 1}] Q: {_clean(t.get('prompt'), 400)}\n    A: {_clean(t.get('response'), 500)}\n"
         f"    Problem: {_clean(t.get('judge_notes') or 'user gave thumbs-down', 200)}"
         for i, t in enumerate(bad_turns[:12])
     )
@@ -509,7 +509,8 @@ def ab_eval(
             v = judge(c["prompt"], answer(sysmsg, c["prompt"]))
             if v:
                 bucket.append(v["score"])
-    mean = lambda xs: sum(xs) / len(xs) if xs else 0.0
+    def mean(xs):
+        return sum(xs) / len(xs) if xs else 0.0
     b, c_ = mean(sb_scores), mean(sc_scores)
     return {
         "baseline": round(b, 2),

@@ -174,7 +174,7 @@ import requests
 import requests.exceptions
 import re
 import time
-from typing import Optional, List, Dict, Any
+from typing import Optional, List
 
 # ── Constants ──────────────────────────────────────────────────────────────────
 # FIX (§4.4): these were hardcoded to en.wikipedia.org with no way to
@@ -672,7 +672,7 @@ def _format_context(query: str, title: str, data: dict) -> str:
         f"Source: {page_url}" if page_url else "",
     ]
 
-    context = "\n".join(l for l in lines if l is not None and l != "")
+    context = "\n".join(line for line in lines if line is not None and line != "")
     return context.strip()
 
 

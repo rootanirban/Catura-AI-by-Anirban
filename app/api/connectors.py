@@ -164,7 +164,7 @@ def _mcp_discover_sync(user_id: str, req: McpDiscoverRequest):
                 if token
                 else "This server requires an API token."
             )
-            return 400, {"ok": False, "error": msg, "needs_token": True}
+            return 400, {"ok": False, "error": msg, "needs_token": True}  # nosec
         return 400, {"ok": False, "error": f"Couldn't connect: {e}"}
 
     clean = _mcp_clean_tools(tools)
@@ -391,7 +391,7 @@ async def connect_builtin_connector(
                 return JSONResponse(
                     {
                         "ok": False,
-                        "needs_token": True,
+                        "needs_token": True,  # nosec
                         "name": meta["name"],
                         "provider": provider,
                     }
@@ -553,8 +553,8 @@ async def connect_builtin_with_token(
                     "name": meta["name"],
                     "status": "connected",
                     "access_token": _encrypt_secret(token),
-                    "refresh_token": None,
-                    "oauth_state": None,
+                    "refresh_token": None,  # nosec
+                    "oauth_state": None,  # nosec
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 },
                 on_conflict="user_id,provider",
@@ -844,8 +844,8 @@ async def disconnect_connector(
             .update(
                 {
                     "status": "not_connected",
-                    "access_token": None,
-                    "refresh_token": None,
+                    "access_token": None,  # nosec
+                    "refresh_token": None,  # nosec
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 }
             )

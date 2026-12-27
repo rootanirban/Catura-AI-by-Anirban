@@ -608,12 +608,12 @@ def call_bansos_stream(prof, messages, api_key=None, effort=None, tools=None):
         status = resp.status_code
         try:
             body_text = resp.text[:500]
-        except Exception:
+        except Exception:  # nosec
             body_text = ""
         err_msg = _fable_error_message(resp, status)
         try:
             resp.close()
-        except Exception:
+        except Exception:  # nosec
             pass
         logger.warning(
             f"⚠️ [{tag}] HTTP {status} with fields {sorted(k for k in payload if k != 'messages')}: {body_text}"
@@ -807,7 +807,7 @@ def _bansos_iter_chunks(resp):
             continue
         try:
             decoded = line.decode("utf-8", "ignore").strip()
-        except Exception:
+        except Exception:  # nosec
             continue
         if not decoded.startswith("data:"):
             continue

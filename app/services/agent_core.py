@@ -4,8 +4,8 @@ Ideas adapted from Hermes Agent (MIT, (c) 2025 Nous Research): prompt_builder,
 coding_context and retry_utils. Rewritten for a chat app without file tools.
 """
 
-import random
 import re
+import secrets
 import time
 
 import requests
@@ -78,7 +78,7 @@ class RetrySession(requests.Session):
         if method.upper() != "POST" or not _LLM_URL.search(str(url).split("?")[0]):
             return super().request(method, url, *args, **kwargs)
         for attempt in range(self.retries + 1):
-            delay = 2**attempt + random.random()
+            delay = 2**attempt + secrets.SystemRandom().random()
             try:
                 resp = super().request(method, url, *args, **kwargs)
             except requests.exceptions.ConnectionError:  # includes ConnectTimeout

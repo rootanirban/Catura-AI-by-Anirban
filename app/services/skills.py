@@ -109,7 +109,7 @@ def get_matching_skills(user_id: str, prompt: str, max_skills: int = 2) -> list:
 
         scored = []
         for s in all_skills:
-            haystack = f"{s.get('name','')} {s.get('description','')} {s.get('trigger_hint','')}".lower()
+            haystack = f"{s.get('name', '')} {s.get('description', '')} {s.get('trigger_hint', '')}".lower()
             skill_words = set(re.findall(r"[a-z0-9]+", haystack))
             skill_words = {w for w in skill_words if len(w) > 3}
             overlap = prompt_words & skill_words

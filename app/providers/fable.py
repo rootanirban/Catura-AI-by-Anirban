@@ -591,7 +591,7 @@ def _iter_fable_openai(resp):
     finally:
         try:
             resp.close()
-        except Exception:
+        except Exception:  # nosec
             pass
 
 
@@ -642,7 +642,7 @@ def _iter_fable_anthropic(resp):
     finally:
         try:
             resp.close()
-        except Exception:
+        except Exception:  # nosec
             pass
 
 

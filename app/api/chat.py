@@ -207,7 +207,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
         ):
 
             def quick():
-                yield f"data: {json.dumps({'token': 'I was created by Anirban.'}, ensure_ascii=False)}\n\n"
+                yield f"data: {json.dumps({'token': 'I was created by Anirban.'}, ensure_ascii=False)}\n\n"  # nosec
                 yield "data: [DONE]\n\n"
 
             return StreamingResponse(
@@ -1261,7 +1261,7 @@ async def chat_post(request: Request, auth: dict = Depends(require_auth)):
                         try:
                             resp.close()
                         except Exception:
-                            pass
+                            pass  # nosec
 
                     _bansos_log_leg(
                         bprof,

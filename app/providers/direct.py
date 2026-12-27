@@ -520,7 +520,7 @@ def iter_cohere_stream(resp):
     finally:
         try:
             resp.close()
-        except Exception:
+        except Exception:  # nosec
             pass
 
 

@@ -1,0 +1,371 @@
+Run started:2026-12-27 16:00:38.087859+00:00
+
+Test results:
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'I was created by Anirban.'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/api\chat.py:210:43
+209	            def quick():
+210	                yield f"data: {json.dumps({'token': 'I was created by Anirban.'}, ensure_ascii=False)}\n\n"
+211	                yield "data: [DONE]\n\n"
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: app/api\chat.py:1263:24
+1262	                            resp.close()
+1263	                        except Exception:
+1264	                            pass
+1265	
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'True'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/api\connectors.py:167:52
+166	            )
+167	            return 400, {"ok": False, "error": msg, "needs_token": True}
+168	        return 400, {"ok": False, "error": f"Couldn't connect: {e}"}
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'True'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/api\connectors.py:394:24
+393	                        "ok": False,
+394	                        "needs_token": True,
+395	                        "name": meta["name"],
+396	                        "provider": provider,
+397	                    }
+398	                )
+399	            return JSONResponse(
+400	                {
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'None'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/api\connectors.py:556:20
+555	                    "access_token": _encrypt_secret(token),
+556	                    "refresh_token": None,
+557	                    "oauth_state": None,
+558	                    "updated_at": datetime.now(timezone.utc).isoformat(),
+559	                },
+560	                on_conflict="user_id,provider",
+561	            )
+562	            .execute()
+563	        )
+564	        return JSONResponse(
+565	            {"ok": True, "message": f"{meta['name']} connected ({who})."}
+566	        )
+567	    except Exception as e:
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'None'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/api\connectors.py:847:20
+846	                    "status": "not_connected",
+847	                    "access_token": None,
+848	                    "refresh_token": None,
+849	                    "updated_at": datetime.now(timezone.utc).isoformat(),
+850	                }
+851	            )
+852	            .eq("id", req.connector_id)
+853	            .eq("user_id", user_id)
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'None'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/api\connectors.py:848:20
+847	                    "access_token": None,
+848	                    "refresh_token": None,
+849	                    "updated_at": datetime.now(timezone.utc).isoformat(),
+850	                }
+851	            )
+852	            .eq("id", req.connector_id)
+853	            .eq("user_id", user_id)
+854	            .execute()
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: app/providers\bansos.py:616:8
+615	            resp.close()
+616	        except Exception:
+617	            pass
+618	        logger.warning(
+
+--------------------------------------------------
+>> Issue: [B112:try_except_continue] Try, Except, Continue detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b112_try_except_continue.html
+   Location: app/providers\bansos.py:810:8
+809	            decoded = line.decode("utf-8", "ignore").strip()
+810	        except Exception:
+811	            continue
+812	        if not decoded.startswith("data:"):
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: app/providers\direct.py:523:8
+522	            resp.close()
+523	        except Exception:
+524	            pass
+525	
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: app/providers\fable.py:594:8
+593	            resp.close()
+594	        except Exception:
+595	            pass
+596	
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: app/providers\fable.py:645:8
+644	            resp.close()
+645	        except Exception:
+646	            pass
+647	
+
+--------------------------------------------------
+>> Issue: [B112:try_except_continue] Try, Except, Continue detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b112_try_except_continue.html
+   Location: app/services\answering\answer_engine.py:297:12
+296	                p.close()
+297	            except Exception:
+298	                continue
+299	            probs = p.problems + [
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: app/services\mcp\builtin.py:299:8
+298	            M.logout()
+299	        except Exception:
+300	            pass
+301	        return True, addr
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: app/services\mcp\builtin.py:379:8
+378	            M.logout()
+379	        except Exception:
+380	            pass
+381	
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'https://oauth2.googleapis.com/token'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/services\mcp\client.py:132:8
+131	        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+132	        "token_url": "https://oauth2.googleapis.com/token",
+133	        "scope": "https://www.googleapis.com/auth/gmail.readonly",
+134	        "client_id_env": "GMAIL_OAUTH_CLIENT_ID",
+135	        "client_secret_env": "GMAIL_OAUTH_CLIENT_SECRET",
+136	    },
+137	    "google_drive": {
+138	        "name": "Google Drive",
+139	        "icon": "google_drive",
+140	        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+141	        "token_url": "https://oauth2.googleapis.com/token",
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'GMAIL_OAUTH_CLIENT_SECRET'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/services\mcp\client.py:135:8
+134	        "client_id_env": "GMAIL_OAUTH_CLIENT_ID",
+135	        "client_secret_env": "GMAIL_OAUTH_CLIENT_SECRET",
+136	    },
+137	    "google_drive": {
+138	        "name": "Google Drive",
+139	        "icon": "google_drive",
+140	        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+141	        "token_url": "https://oauth2.googleapis.com/token",
+142	        "scope": "https://www.googleapis.com/auth/drive.readonly",
+143	        "client_id_env": "GDRIVE_OAUTH_CLIENT_ID",
+144	        "client_secret_env": "GDRIVE_OAUTH_CLIENT_SECRET",
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'https://oauth2.googleapis.com/token'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/services\mcp\client.py:141:8
+140	        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+141	        "token_url": "https://oauth2.googleapis.com/token",
+142	        "scope": "https://www.googleapis.com/auth/drive.readonly",
+143	        "client_id_env": "GDRIVE_OAUTH_CLIENT_ID",
+144	        "client_secret_env": "GDRIVE_OAUTH_CLIENT_SECRET",
+145	    },
+146	    "slack": {
+147	        "name": "Slack",
+148	        "icon": "slack",
+149	        "authorize_url": "https://slack.com/oauth/v2/authorize",
+150	        "token_url": "https://slack.com/api/oauth.v2.access",
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'GDRIVE_OAUTH_CLIENT_SECRET'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/services\mcp\client.py:144:8
+143	        "client_id_env": "GDRIVE_OAUTH_CLIENT_ID",
+144	        "client_secret_env": "GDRIVE_OAUTH_CLIENT_SECRET",
+145	    },
+146	    "slack": {
+147	        "name": "Slack",
+148	        "icon": "slack",
+149	        "authorize_url": "https://slack.com/oauth/v2/authorize",
+150	        "token_url": "https://slack.com/api/oauth.v2.access",
+151	        "scope": "channels:read,channels:history,chat:write,users:read",
+152	        "client_id_env": "SLACK_OAUTH_CLIENT_ID",
+153	        "client_secret_env": "SLACK_OAUTH_CLIENT_SECRET",
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'https://slack.com/api/oauth.v2.access'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/services\mcp\client.py:150:8
+149	        "authorize_url": "https://slack.com/oauth/v2/authorize",
+150	        "token_url": "https://slack.com/api/oauth.v2.access",
+151	        "scope": "channels:read,channels:history,chat:write,users:read",
+152	        "client_id_env": "SLACK_OAUTH_CLIENT_ID",
+153	        "client_secret_env": "SLACK_OAUTH_CLIENT_SECRET",
+154	    },
+155	    "github": {
+156	        "name": "GitHub Integration",
+157	        "icon": "github",
+158	        "authorize_url": "https://github.com/login/oauth/authorize",
+159	        "token_url": "https://github.com/login/oauth/access_token",
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'SLACK_OAUTH_CLIENT_SECRET'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/services\mcp\client.py:153:8
+152	        "client_id_env": "SLACK_OAUTH_CLIENT_ID",
+153	        "client_secret_env": "SLACK_OAUTH_CLIENT_SECRET",
+154	    },
+155	    "github": {
+156	        "name": "GitHub Integration",
+157	        "icon": "github",
+158	        "authorize_url": "https://github.com/login/oauth/authorize",
+159	        "token_url": "https://github.com/login/oauth/access_token",
+160	        "scope": "repo read:user",
+161	        "client_id_env": "GITHUB_OAUTH_CLIENT_ID",
+162	        "client_secret_env": "GITHUB_OAUTH_CLIENT_SECRET",
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'https://github.com/login/oauth/access_token'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/services\mcp\client.py:159:8
+158	        "authorize_url": "https://github.com/login/oauth/authorize",
+159	        "token_url": "https://github.com/login/oauth/access_token",
+160	        "scope": "repo read:user",
+161	        "client_id_env": "GITHUB_OAUTH_CLIENT_ID",
+162	        "client_secret_env": "GITHUB_OAUTH_CLIENT_SECRET",
+163	    },
+164	}
+165	
+166	
+167	def _connector_public_row(row: dict) -> dict:
+168	    """Strips secrets (tokens, oauth client secret) before sending a connector row to the client."""
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'GITHUB_OAUTH_CLIENT_SECRET'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: app/services\mcp\client.py:162:8
+161	        "client_id_env": "GITHUB_OAUTH_CLIENT_ID",
+162	        "client_secret_env": "GITHUB_OAUTH_CLIENT_SECRET",
+163	    },
+164	}
+165	
+166	
+167	def _connector_public_row(row: dict) -> dict:
+168	    """Strips secrets (tokens, oauth client secret) before sending a connector row to the client."""
+169	    return {
+170	        "id": row.get("id"),
+171	        "name": row.get("name"),
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: app/services\search\web_search_engine.py:2278:8
+2277	            self._faiss_index = faiss.IndexFlatIP(dim)
+2278	        except Exception:
+2279	            pass  # no faiss/numpy available — use the pure-python fallback below
+2280	
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: app/services\search\web_search_engine.py:2668:12
+2667	                    enriched_count += 1
+2668	            except Exception:
+2669	                pass  # timeout or error — snippet stays as-is
+2670	
+
+--------------------------------------------------
+
+Code scanned:
+	Total lines of code: 18748
+	Total lines skipped (#nosec): 0
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
+
+Run metrics:
+	Total issues (by severity):
+		Undefined: 0
+		Low: 25
+		Medium: 0
+		High: 0
+	Total issues (by confidence):
+		Undefined: 0
+		Low: 0
+		Medium: 14
+		High: 11
+Files skipped (0):

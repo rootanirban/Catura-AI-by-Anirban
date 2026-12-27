@@ -1,11 +1,9 @@
 """services.tools.context (split from the original main.py)."""
 import json
-from urllib.parse import urlparse
-from app.core.config import (
-    PRODUCTION_SEARCH_ENABLED,
+from app.core.config import PRODUCTION_SEARCH_ENABLED, logger
+from app.services.search.web_search_engine import (
     build_production_search_context,
     build_production_sources_payload,
-    logger,
 )
 from app.utils.text import (
     _neutralize_untrusted,
@@ -253,7 +251,7 @@ def build_tool_context(tool_result: dict) -> str:
         result_index = 1
         for r in tool_result.get("results", []):
             q_tag = (
-                f" [via: {r.get('query_used','')}]"
+                f" [via: {r.get('query_used', '')}]"
                 if r.get("query_used") and r["query_used"] != tool_result["query"]
                 else ""
             )

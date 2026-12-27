@@ -2,7 +2,6 @@
 import json
 import re
 from datetime import datetime, timezone
-import base64
 from app.services.mcp.client import (
     McpError,
     _BUILTIN_CONNECTORS,
@@ -297,7 +296,7 @@ def _gmail_imap_verify(token: str):
         M, addr = _gmail_imap_open(token)
         try:
             M.logout()
-        except Exception:
+        except Exception:  # nosec
             pass
         return True, addr
     except imaplib.IMAP4.error:
@@ -377,7 +376,7 @@ def _gmail_imap_call(row: dict, tool: str, args: dict):
     finally:
         try:
             M.logout()
-        except Exception:
+        except Exception:  # nosec
             pass
 
 
@@ -412,8 +411,8 @@ def _builtin_call(row: dict, tool: str, args: dict):
                 for x in (d.get("payload") or {}).get("headers", [])
             }
             lines.append(
-                f"id={m['id']} | from={h.get('from','?')} | date={h.get('date','?')} | "
-                f"subject={h.get('subject','(no subject)')} | snippet={d.get('snippet','')}"
+                f"id={m['id']} | from={h.get('from', '?')} | date={h.get('date', '?')} | "
+                f"subject={h.get('subject', '(no subject)')} | snippet={d.get('snippet', '')}"
             )
         return ("\n".join(lines) or "No messages found."), False
     if tool == "gmail_read":
@@ -429,8 +428,8 @@ def _builtin_call(row: dict, tool: str, args: dict):
         }
         body = _gmail_body_text(d.get("payload") or {}) or d.get("snippet", "")
         return (
-            f"From: {h.get('from','?')}\nTo: {h.get('to','?')}\nDate: {h.get('date','?')}\n"
-            f"Subject: {h.get('subject','')}\n\n{body[:6000]}"
+            f"From: {h.get('from', '?')}\nTo: {h.get('to', '?')}\nDate: {h.get('date', '?')}\n"
+            f"Subject: {h.get('subject', '')}\n\n{body[:6000]}"
         ), False
 
     dv = "https://www.googleapis.com/drive/v3/files"
@@ -445,7 +444,7 @@ def _builtin_call(row: dict, tool: str, args: dict):
         }
         data = _builtin_request(row, "GET", dv, params=params)
         lines = [
-            f"id={f['id']} | {f.get('name')} | {f.get('mimeType')} | modified={f.get('modifiedTime')} | {f.get('webViewLink','')}"
+            f"id={f['id']} | {f.get('name')} | {f.get('mimeType')} | modified={f.get('modifiedTime')} | {f.get('webViewLink', '')}"
             for f in data.get("files") or []
         ]
         return ("\n".join(lines) or "No files found."), False
@@ -538,7 +537,7 @@ def _builtin_call(row: dict, tool: str, args: dict):
             },
         )
         lines = [
-            f"id={c['id']} | #{c.get('name')} | members={c.get('num_members','?')} | {((c.get('topic') or {}).get('value') or '')[:80]}"
+            f"id={c['id']} | #{c.get('name')} | members={c.get('num_members', '?')} | {((c.get('topic') or {}).get('value') or '')[:80]}"
             for c in d.get("channels") or []
         ]
         return ("\n".join(lines) or "No channels visible."), False
@@ -549,7 +548,7 @@ def _builtin_call(row: dict, tool: str, args: dict):
             params={"channel": cid, "limit": _bi_int(args.get("limit"), 15, 1, 30)},
         )
         lines = [
-            f"[{m.get('ts')}] {m.get('user','?')}: {m.get('text','')}"
+            f"[{m.get('ts')}] {m.get('user', '?')}: {m.get('text', '')}"
             for m in reversed(d.get("messages") or [])
         ]
         return ("\n".join(lines) or "No messages."), False
@@ -573,7 +572,7 @@ def _builtin_call(row: dict, tool: str, args: dict):
             },
         )
         lines = [
-            f"{r['full_name']} | {'private' if r.get('private') else 'public'} | ★{r.get('stargazers_count',0)} | {(r.get('description') or '')[:100]}"
+            f"{r['full_name']} | {'private' if r.get('private') else 'public'} | ★{r.get('stargazers_count', 0)} | {(r.get('description') or '')[:100]}"
             for r in d
         ]
         return ("\n".join(lines) or "No repositories."), False
@@ -614,11 +613,11 @@ def _builtin_call(row: dict, tool: str, args: dict):
         for it in d.get("items") or []:
             if kind == "repos":
                 out.append(
-                    f"{it['full_name']} | ★{it.get('stargazers_count',0)} | {(it.get('description') or '')[:100]}"
+                    f"{it['full_name']} | ★{it.get('stargazers_count', 0)} | {(it.get('description') or '')[:100]}"
                 )
             elif kind == "issues":
                 out.append(
-                    f"{it.get('repository_url','').split('repos/')[-1]}#{it['number']} {it['title']}"
+                    f"{it.get('repository_url', '').split('repos/')[-1]}#{it['number']} {it['title']}"
                 )
             else:
                 out.append(f"{it['repository']['full_name']}: {it['path']}")

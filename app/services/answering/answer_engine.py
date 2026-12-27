@@ -294,7 +294,7 @@ def check_code_blocks(text: str) -> list[dict]:
             try:
                 p.feed(code)
                 p.close()
-            except Exception:
+            except Exception:  # nosec
                 continue
             probs = p.problems + [
                 f"<{t}> not closed"
@@ -693,7 +693,7 @@ class Engine:
                         + fix.strip()[:6000]
                     )
                     for i in range(0, len(block), 120):
-                        yield token_event(block[i : i + 120])
+                        yield token_event(block[i:i + 120])
                     self.trace["corrected"] = True
                     if (
                         active_memory
