@@ -227,6 +227,89 @@ def test_cancel_stops_the_loop():
     assert t.status == "cancelled"
 
 
+# ── 4. Multi-step thinking / verification loop ─────────────────────────────
+def test_native_loop_uses_thinking_system_prompt():
+    """The native ReAct loop must carry a system prompt that enforces
+    think -> act -> verify -> respond reasoning."""
+    from app.services.task_runner import react
+
+    seen_systems = []
+
+    def _router(messages, tools=None, max_tokens=4000, temperature=0.2):
+        if tools:
+            seen_systems.append(messages[0]["content"])
+            if any(m.get("role") == "tool" for m in messages):
+                return {"content": "FINAL via think-act-verify loop.", "tool_calls": []}, None
+            return {
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": {
+                            "name": "reason",
+                            "arguments": json.dumps({"prompt": "plan the investigation"}),
+                        },
+                    }
+                ],
+            }, None
+        return "ok", None
+
+    react._mcp_router_call = _router  # type: ignore
+    from app.services.task_runner.tools import ToolGateway
+
+    t = make_task(user_id="u1", goal="research and answer a multi-part question")
+    asyncio.run(react.run_agent(t, ToolGateway()))
+    assert t.status == "completed"
+    assert seen_systems, "expected at least one router call with tools"
+    system = seen_systems[0]
+    assert "THINK" in system
+    assert "ACT" in system
+    assert "VERIFY" in system or "REFLECT" in system
+    assert "RESPOND" in system
+
+
+def test_native_loop_validates_each_step():
+    """Every tool call must produce a tool result appended to the transcript
+    before the model can emit a final answer (no skipping verification)."""
+    from app.services.task_runner import react
+
+    transcript_violations = []
+
+    def _router(messages, tools=None, max_tokens=4000, temperature=0.2):
+        if tools is None:
+            return "ok", None
+        roles = [m.get("role") for m in messages]
+        # Final answer must never be produced while a tool call is still pending.
+        if not any(r == "tool" for r in roles) and any(
+            m.get("role") == "assistant" and m.get("tool_calls") for m in messages
+        ):
+            transcript_violations.append("final answer with dangling tool call")
+        if any(m.get("role") == "tool" for m in messages):
+            return {"content": "ANSWER.", "tool_calls": []}, None
+        return {
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {
+                        "name": "reason",
+                        "arguments": json.dumps({"prompt": "p"}),
+                    },
+                }
+            ],
+        }, None
+
+    react._mcp_router_call = _router  # type: ignore
+    from app.services.task_runner.tools import ToolGateway
+
+    t = make_task(user_id="u1", goal="chain two steps and answer")
+    asyncio.run(react.run_agent(t, ToolGateway()))
+    assert t.status == "completed"
+    assert not transcript_violations, transcript_violations
+
+
 if __name__ == "__main__":
     import sys
 
