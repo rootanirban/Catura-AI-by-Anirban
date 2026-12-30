@@ -807,7 +807,8 @@ def _bansos_iter_chunks(resp):
             continue
         try:
             decoded = line.decode("utf-8", "ignore").strip()
-        except Exception:  # nosec
+        except Exception as e:
+            logger.error(f"⚠️ Failed to decode stream line: {e}")
             continue
         if not decoded.startswith("data:"):
             continue
