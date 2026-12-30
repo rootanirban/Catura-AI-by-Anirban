@@ -15,6 +15,7 @@ Design notes (kept safe on purpose):
     at a step boundary (atomic), never mid-tool-call. Cancel aborts an in-flight
     HTTP call after a short grace period.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -24,7 +25,6 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from app.core.config import logger
-
 
 # ── Task lifecycle statuses ──────────────────────────────────────────────
 # pending -> running -> (paused <-> running) -> completed | failed | cancelled
@@ -145,10 +145,14 @@ class AgentTask:
     goal: str
     status: str = STATUS_PENDING
     plan: list = field(default_factory=list)  # list[TaskStep]
-    checkpoint: dict = field(default_factory=dict)  # {current_step, step_outputs_digest, ...}
+    checkpoint: dict = field(
+        default_factory=dict
+    )  # {current_step, step_outputs_digest, ...}
     token: CancellationToken = field(default_factory=CancellationToken, repr=False)
     # SSE event bus (asyncio.Queue) consumed by GET /api/tasks/{id}/stream.
-    event_q: "asyncio.Queue" = field(default_factory=lambda: asyncio.Queue(), repr=False)
+    event_q: "asyncio.Queue" = field(
+        default_factory=lambda: asyncio.Queue(), repr=False
+    )
     # Final answer / result payload.
     result: Optional[str] = None
     error: Optional[str] = None
@@ -179,7 +183,9 @@ class AgentTask:
             pass
         # Keep a bounded in-memory log so a late GET /status still has a trace.
         log = self.checkpoint.setdefault("event_log", [])
-        log.append({"event": event, **{k: v for k, v in payload.items() if k != "payload"}})
+        log.append(
+            {"event": event, **{k: v for k, v in payload.items() if k != "payload"}}
+        )
         if len(log) > 200:
             del log[: len(log) - 200]
 

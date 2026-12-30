@@ -24,6 +24,7 @@ The approval token is a signed, single-use HMAC: the user's session is
 verified by require_auth in the API layer, and the token binds to one exact
 tool call (name + args digest) so a stale approval can't be replayed.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -52,10 +53,22 @@ _RISK_BY_TOOL = [
 
 # Argument heuristics that escalate a call's risk regardless of tool name.
 _ARG_ESCALATE = [
-    (r"\brm\b|\bdelete\b|\bdrop\b|\bterminate\b", "critical", "destructive verb in args"),
-    (r"https?://(?!openrouter\.ai|api\.groq\.com|googleapis\.com|wikipedia\.org)[^/\s]*", "high", "unverified outbound URL"),
+    (
+        r"\brm\b|\bdelete\b|\bdrop\b|\bterminate\b",
+        "critical",
+        "destructive verb in args",
+    ),
+    (
+        r"https?://(?!openrouter\.ai|api\.groq\.com|googleapis\.com|wikipedia\.org)[^/\s]*",
+        "high",
+        "unverified outbound URL",
+    ),
     (r"sudo\b", "critical", "privilege escalation"),
-    (r"(api[_-]?key|token|secret|password)\s*[:=]", "high", "credential material in args"),
+    (
+        r"(api[_-]?key|token|secret|password)\s*[:=]",
+        "high",
+        "credential material in args",
+    ),
 ]
 
 _APPROVAL_TTL_S = int(os.getenv("TASK_APPROVAL_TTL_S", "300"))
@@ -109,7 +122,9 @@ def classify(tool: str, args: Optional[dict] = None) -> ApprovalDecision:
     if risk == "critical":
         gate = "block" if "shell" in tool_low or "exec" in tool_low else "approve"
         if gate == "block":
-            reasons.append("arbitrary code execution is not enabled for autonomous tasks")
+            reasons.append(
+                "arbitrary code execution is not enabled for autonomous tasks"
+            )
     elif risk in ("high", "medium"):
         gate = "approve"
     else:
@@ -129,9 +144,7 @@ def _approval_token(tool: str, args: dict) -> str:
     nonce = os.urandom(8).hex()
     payload = f"{time.time()}|{tool}|{digest}|{nonce}"
     if _APPROVAL_SECRET:
-        mac = hashlib.sha256(
-            (_APPROVAL_SECRET + payload).encode("utf-8")
-        ).hexdigest()
+        mac = hashlib.sha256((_APPROVAL_SECRET + payload).encode("utf-8")).hexdigest()
     else:  # no secret configured (dev): fall back to an unforgeable-ish token
         mac = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     return f"{mac}:{nonce}"
@@ -158,7 +171,9 @@ def check_approval(
     mint_time = stored
     recheck = f"{mint_time}|{tool}|{_canonical_args_digest(args)}|{nonce}"
     if _APPROVAL_SECRET:
-        expect = hashlib.sha256((_APPROVAL_SECRET + recheck).encode("utf-8")).hexdigest()
+        expect = hashlib.sha256(
+            (_APPROVAL_SECRET + recheck).encode("utf-8")
+        ).hexdigest()
     else:
         expect = hashlib.sha256(recheck.encode("utf-8")).hexdigest()
     if expect != mac:
@@ -189,7 +204,8 @@ def risk_summary(tool: str, args: dict, decision: ApprovalDecision) -> dict:
         "tool": tool,
         "risk": decision.risk,
         "gate": decision.gate,
-        "reasons": decision.reasons or [f"{decision.risk}-risk action requires approval"],
+        "reasons": decision.reasons
+        or [f"{decision.risk}-risk action requires approval"],
         "ttl_s": _APPROVAL_TTL_S,
         "args_preview": json.dumps(args or {}, default=str)[:500],
     }

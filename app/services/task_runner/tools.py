@@ -16,6 +16,7 @@ Every dispatch goes through safety.classify first, so destructive or
 external-side-effect actions pause the task for human approval (HITL) instead
 of running blind.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -30,8 +31,11 @@ from app.services.task_runner.safety import classify, mint, risk_summary
 STEP_TIMEOUT_S = 90
 _MAX_RESULT_CHARS = 12_000
 
+
 # ── LLM helper (non-streaming, multi-provider fallback) ────────────────────
-def _llm_text(messages: list, max_tokens: int = 4000, temperature: float = 0.2) -> tuple:
+def _llm_text(
+    messages: list, max_tokens: int = 4000, temperature: float = 0.2
+) -> tuple:
     """One text completion via the app's own provider stack (Groq -> OpenRouter
     fallback, reusing the exact candidate logic from the MCP router). Returns
     (text, error). Keeps the agent resilient: if one provider 429s, the next
@@ -61,9 +65,13 @@ def _run_live_tool(tool: str, args: dict) -> dict:
     """Dispatch to the keyword-routed live-data tools (services.tools.context)."""
     from app.services.tools.context import run_tool
 
-    prompt = args.get("query") or args.get("topic") or args.get("location") or args.get(
-        "symbol"
-    ) or json.dumps(args)
+    prompt = (
+        args.get("query")
+        or args.get("topic")
+        or args.get("location")
+        or args.get("symbol")
+        or json.dumps(args)
+    )
     result = run_tool(tool, str(prompt))
     if not result:
         return {"ok": False, "error": f"no tool handler for '{tool}'"}
@@ -75,7 +83,17 @@ def _run_mcp_builtin(rows: list, tool: str, args: dict) -> dict:
     """Call one of the user's connected built-in MCP tools."""
     from app.services.mcp.builtin import _builtin_call
 
-    row = next((r for r in rows if (r.get("tools") and any(t.get("name") == tool for t in r.get("tools", [])))), None)
+    row = next(
+        (
+            r
+            for r in rows
+            if (
+                r.get("tools")
+                and any(t.get("name") == tool for t in r.get("tools", []))
+            )
+        ),
+        None,
+    )
     if not row:
         return {"ok": False, "error": f"no connected connector provides tool '{tool}'"}
     text, is_err = _builtin_call(row, tool, args)
@@ -183,7 +201,9 @@ class ToolGateway:
         return out
 
     # -- execution -----------------------------------------------------------
-    def execute(self, tool: str, args: dict, task_id: str = "", force: bool = False) -> dict:
+    def execute(
+        self, tool: str, args: dict, task_id: str = "", force: bool = False
+    ) -> dict:
         """Synchronous core (runs in a worker thread). `force=True` means the
         HITL gate has already been cleared for this exact call."""
         t0 = time.time()
@@ -192,12 +212,19 @@ class ToolGateway:
             return {
                 "ok": False,
                 "tool": tool,
-                "error": "blocked by safety policy: " + "; ".join(gate.get("reasons", [])),
+                "error": "blocked by safety policy: "
+                + "; ".join(gate.get("reasons", [])),
                 "ms": 0,
             }
         if gate.get("needs_approval") and not force:
             # Runner will mint the token and pause here.
-            return {"ok": False, "tool": tool, "needs_approval": True, "gate_info": gate, "ms": 0}
+            return {
+                "ok": False,
+                "tool": tool,
+                "needs_approval": True,
+                "gate_info": gate,
+                "ms": 0,
+            }
 
         try:
             if tool in _LIVE_TOOLS:
@@ -207,9 +234,14 @@ class ToolGateway:
             else:
                 # Assume an MCP built-in tool (gmail_search, drive_read, ...)
                 raw = _run_mcp_builtin(self.mcp_rows, tool, args)
-        except Exception as e:  # nosec — broad by design: a tool must never kill the loop
+        except (
+            Exception
+        ) as e:  # nosec — broad by design: a tool must never kill the loop
             _log_unexpected(f"ToolGateway {tool}", e)
-            raw = {"ok": False, "error": f"tool '{tool}' raised {type(e).__name__}: {e}"}
+            raw = {
+                "ok": False,
+                "error": f"tool '{tool}' raised {type(e).__name__}: {e}",
+            }
 
         obs = {
             "ok": bool(raw.get("ok", True)),

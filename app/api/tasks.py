@@ -13,6 +13,7 @@ The SSE stream replays the last events for late joiners (the in-memory event
 log on the task) then follows the live bus, so opening the stream mid-task
 never loses context.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -138,7 +139,9 @@ async def pause_task(task_id: str, auth: dict = Depends(require_auth)):
     if not task or task.user_id != auth["user_id"]:
         raise HTTPException(status_code=404, detail="task not found")
     if not _runner.pause(task):
-        raise HTTPException(status_code=409, detail=f"cannot pause task in status '{task.status}'")
+        raise HTTPException(
+            status_code=409, detail=f"cannot pause task in status '{task.status}'"
+        )
     return {"task_id": task_id, "status": "paused"}
 
 
@@ -148,7 +151,9 @@ async def resume_task(task_id: str, auth: dict = Depends(require_auth)):
     if not task or task.user_id != auth["user_id"]:
         raise HTTPException(status_code=404, detail="task not found")
     if not _runner.resume(task):
-        raise HTTPException(status_code=409, detail=f"cannot resume task in status '{task.status}'")
+        raise HTTPException(
+            status_code=409, detail=f"cannot resume task in status '{task.status}'"
+        )
     return {"task_id": task_id, "status": "running"}
 
 

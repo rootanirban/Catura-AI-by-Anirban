@@ -15,6 +15,7 @@ Implements the Plan -> Act -> Reflect -> Replan cycle the subagents designed:
 All control-flow honours the CancellationToken at every boundary, so pause
 and cancel stay atomic (never mid-tool-call).
 """
+
 from __future__ import annotations
 
 import json
@@ -39,7 +40,19 @@ _PLAN_SYSTEM = (
     "Respond with ONLY a JSON object of the form:\n"
     '{"steps":[{"tool":"<tool>","args":{...},"acceptance":"<done means>"}]}\n'
     "Tools: "
-    + ", ".join(["web_search", "wikipedia", "weather", "finance", "news", "sports", "clock", "code_expert", "reason"])
+    + ", ".join(
+        [
+            "web_search",
+            "wikipedia",
+            "weather",
+            "finance",
+            "news",
+            "sports",
+            "clock",
+            "code_expert",
+            "reason",
+        ]
+    )
     + ". Prefer few, well-scoped steps (max 8). Use code_expert to (re)write "
     "or generate code; use reason to think through a sub-problem. Do not "
     "invent tool names."
@@ -106,7 +119,9 @@ async def plan(task: AgentTask, gateway: ToolGateway) -> list:
                 )
             )
     if not steps:
-        logger.info(f"⚙️ [task {task.id}] planner produced no steps ({err or 'empty'}); using default")
+        logger.info(
+            f"⚙️ [task {task.id}] planner produced no steps ({err or 'empty'}); using default"
+        )
         steps = [
             TaskStep(
                 step_no=0,
@@ -160,11 +175,8 @@ async def replan(task: AgentTask, gateway: ToolGateway, at_step: int) -> None:
         {
             "role": "system",
             "content": (
-                _PLAN_SYSTEM
-                + "\nYou are RE-PLANNING: keep completed steps as-is, and "
-                "produce the REMAINING steps only (renumber from "
-                + str(at_step)
-                + ")."
+                _PLAN_SYSTEM + "\nYou are RE-PLANNING: keep completed steps as-is, and "
+                "produce the REMAINING steps only (renumber from " + str(at_step) + ")."
             ),
         },
         {
@@ -264,7 +276,9 @@ async def run_step(
     else:
         step.status = "failed"
         step.error = obs.get("error", "tool failed")[:300]
-        task.emit("step_failed", step_no=step.step_no, error=step.error, ms=obs.get("ms"))
+        task.emit(
+            "step_failed", step_no=step.step_no, error=step.error, ms=obs.get("ms")
+        )
     task.checkpoint["current_step"] = step.step_no
     task.touch()
     return obs
@@ -359,7 +373,9 @@ async def _finalize(task: AgentTask, gateway: ToolGateway) -> None:
         if s.output_summary:
             evidence.append(
                 f"[step {s.step_no} · {s.tool} · {s.status}] "
-                + (s.output_summary.get("data") or s.output_summary.get("error") or "")[:1500]
+                + (s.output_summary.get("data") or s.output_summary.get("error") or "")[
+                    :1500
+                ]
             )
     messages = [
         {"role": "system", "content": _FINAL_SYSTEM},
@@ -367,7 +383,11 @@ async def _finalize(task: AgentTask, gateway: ToolGateway) -> None:
             "role": "user",
             "content": (
                 f"Goal: {task.goal}\n\n"
-                + ("EVIDENCE GATHERED:\n" + "\n\n".join(evidence[:12]) if evidence else "(no steps ran)")
+                + (
+                    "EVIDENCE GATHERED:\n" + "\n\n".join(evidence[:12])
+                    if evidence
+                    else "(no steps ran)"
+                )
             ),
         },
     ]
@@ -383,6 +403,5 @@ async def _finalize(task: AgentTask, gateway: ToolGateway) -> None:
 
 # Keep the module importable without the name leaking anywhere it shouldn't.
 from app.core.config import _log_unexpected  # noqa: E402  (used in run_agent)
-
 
 __all__ = ["plan", "reflect", "replan", "run_step", "run_agent", "AgentTask"]
