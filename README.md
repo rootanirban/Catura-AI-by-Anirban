@@ -1,190 +1,77 @@
 <div align="center">
 
-[![Catura AI](static/icons/catura-ai-official.png)](https://catura.duckdns.org/)
+# 🐱 Catura AI
 
-[![✨ Live Demo](https://img.shields.io/badge/✨_Live_Demo-Visit_App-6366f1?style=for-the-badge)](https://catura.duckdns.org/)
-[![📦 Open Source](https://img.shields.io/badge/Open_Source-Yes-8b5cf6?style=for-the-badge)](https://github.com/Anidas-crypto/Catura-AI-by-Anirban)
-![⚡ FastAPI](https://img.shields.io/badge/Backend-FastAPI-10b981?style=for-the-badge)
-![License](https://img.shields.io/badge/License-Apache_2.0-yellow?style=for-the-badge)
+### *Your Autonomous, Agentic AI Workspace*
 
-# Catura AI
+[![Live Demo](https://img.shields.io/badge/✨_Live_Demo-Visit_App-6366f1?style=for-the-badge&logo=appveyor)](https://catura.duckdns.org/)
+[![License](https://img.shields.io/badge/License-Apache_2.0-yellow?style=for-the-badge)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.x-blue?style=for-the-badge&logo=python)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-10b981?style=for-the-badge&logo=fastapi)](https://fastapi.tiangolo.com/)
 
-### A modern AI workspace for chat, web search, memory, and code generation.
+---
 
 <p align="center">
-  <img src="https://readme-typing-svg.demolab.com?font=Inter&size=20&duration=2500&pause=800&center=true&vCenter=true&width=750&lines=Chat+Smarter.;Search+Faster.;Remember+Context.;Generate+Code." />
+  <img src="https://readme-typing-svg.demolab.com?font=Inter&size=20&duration=2500&pause=800&center=true&vCenter=true&width=750&lines=Chat+Smarter.;Search+Faster.;Remember+Context.;Generate+Code+with+Reasoning." />
 </p>
 
 </div>
 
----
+## 🧠 Introduction
 
-## 🧠 What is Catura AI?
+**Catura AI** is a professional-grade autonomous agentic workspace. Unlike standard chatbots that operate in isolated turn-based contexts, Catura AI is designed as a **continuous, reasoning system**. It integrates web search, deep memory management, and advanced agentic loops to handle complex development and analytical workflows.
 
-Catura AI is not just another chatbot.
+## 🚀 Key Features
 
-It is a **working AI environment** designed to handle real tasks — combining conversation, web search, memory, and code generation into a single system.
-
-Instead of switching tools, everything happens in one place.
-
----
-
-## ⚡ Why Catura AI?
-
-Most AI tools:
-- forget context  
-- give generic answers  
-- don’t integrate workflows  
-
-**Catura AI is built differently:**
-
-- remembers context  
-- searches when needed  
-- formats responses cleanly  
-- assists in real development tasks  
-
-> It behaves more like a system than a chatbot.
-
----
-
-## 🔁 How it works
-
-```
-User Input
-   ↓
-Context Engine
-   ↓
-Memory + Web Search
-   ↓
-AI Processing (OpenRouter)
-   ↓
-Structured Response (Markdown / Code)
-```
-
-Everything is handled behind the scenes — so you just focus on the task.
-
----
-
-## 🚀 Core Capabilities
-
-| Capability | What it actually means |
-|-----------|----------------------|
-| 💬 **Smart Chat** | Context-aware conversations that don’t reset every message |
-| 🌐 **Web Search** | Pulls real-time information when needed |
-| 🧠 **Memory** | Keeps track of context across interactions |
-| 🧾 **Markdown Output** | Clean, structured, readable responses |
-| 🔐 **Authentication** | Secure user sessions |
-| 💻 **Code Generation** | Practical help for developers |
-| 📁 **File Upload (WIP)** | Expanding toward document-aware AI |
-
----
-
-## 🌍 Live Project
-
-| | |
-|--|--|
-| 🔗 **Live App** | https://catura.duckdns.org/ |
-| 💻 **Repository** | https://github.com/Anidas-crypto/Catura-AI-by-Anirban |
-
----
+*   **🤖 Advanced Agentic Loops**: Built-in support for native ReAct thinking and deterministic fallback loops (Plan -> Act -> Reflect -> Replan).
+*   **🌐 Real-Time Web Intelligence**: Autonomous web searching to augment knowledge with live data.
+*   **🧠 Persistent Memory Engine**: Maintains context across sessions, enabling meaningful, long-term collaboration.
+*   **💻 Developer-Focused**: Optimized for code generation, task automation, and multi-step analytical reasoning.
+*   **🛡️ Secure Execution**: Designed with built-in safety gating and Human-in-the-Loop (HITL) approval flows for critical operations.
 
 ## 🛠 Tech Stack
 
-**Frontend**
-- HTML, CSS, JavaScript
+| Component | Technology |
+| :--- | :--- |
+| **Backend** | Python, FastAPI |
+| **Frontend** | HTML, CSS, JavaScript (Modern UI) |
+| **AI Layer** | OpenRouter (Multi-provider support) |
+| **Database** | PostgreSQL |
+| **Deployment** | Docker, Render |
 
-**Backend**
-- Python (FastAPI)
+## 🧩 How It Works
 
-**Database**
-- PostgreSQL
+Catura utilizes a sophisticated multi-stage reasoning engine:
 
-**AI Layer**
-- OpenRouter API
+1.  **Intent Analysis**: Parses user requirements and identifies necessary tools.
+2.  **Autonomous Thinking**: Executes a rigorous `Think -> Act -> Verify -> Reflect` loop.
+3.  **Tool Interaction**: Interfaces securely with web search, memory, and code execution.
+4.  **Final Synthesis**: Delivers clean, actionable, and structured outputs.
 
-**Hosting**
-- Render
-
----
-
-## 📦 Open Source
-
-Catura AI is fully open source.
-
-You can:
-- use the code
-- modify it
-- build your own AI tools
-- extend features
-
-No restrictions — build on top of it.
-
----
-
-## ⚙️ Run Locally
+## 🚀 Getting Started
 
 ```bash
+# Clone the repository
 git clone https://github.com/Anidas-crypto/Catura-AI-by-Anirban.git
 cd Catura-AI-by-Anirban
 
+# Install dependencies
 pip install -r requirements.txt
 
+# Run the application
 uvicorn main:app --reload
 ```
 
-Open:
-```
-http://127.0.0.1:8000
-```
-
----
-
-## 🧩 System Design
-
-```
-Frontend (UI)
-     ↓
-FastAPI Backend
-     ↓
-├── PostgreSQL (data)
-├── Memory Layer
-└── OpenRouter (AI models)
-```
-
----
-
-## 🔮 Future Direction
-
-Catura AI is evolving toward:
-
-- persistent long-term memory  
-- file understanding  
-- better reasoning pipelines  
-- voice interaction  
-- developer-focused AI tooling  
-
----
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
 
 ## 🤝 Contributing
 
-Want to improve Catura AI?
-
-- Fork the repo  
-- Make changes  
-- Submit a PR  
-
----
-
-## 📜 License
-
-Apache 2.0
+We welcome contributions to Catura AI! Please fork the repo, create a feature branch, and submit a pull request.
 
 ---
 
 <div align="center">
 
-Built by **Anirban Das**
-
-Catura AI — modern open-source conversational intelligence.
+Built with ⚡ by **Anirban Das**
 
 </div>
