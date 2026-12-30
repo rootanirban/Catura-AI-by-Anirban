@@ -12,5 +12,6 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -r requirements.txt
       - run: python tests/test_answer_engine.py
+      - run: python tests/test_agent_core.py
       - run: python tests/test_engine_integration.py
       - run: python -c "from main import app"

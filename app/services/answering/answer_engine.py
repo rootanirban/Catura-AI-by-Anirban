@@ -294,7 +294,15 @@ def check_code_blocks(text: str) -> list[dict]:
             try:
                 p.feed(code)
                 p.close()
-            except Exception:  # nosec
+            except Exception as e:  # nosec
+                issues.append(
+                    {
+                        "type": "syntax",
+                        "severity": "high",
+                        "where": "html block",
+                        "detail": f"HTML parse error: {str(e)[:80]}",
+                    }
+                )
                 continue
             probs = p.problems + [
                 f"<{t}> not closed"
