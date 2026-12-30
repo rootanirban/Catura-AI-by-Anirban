@@ -11,9 +11,13 @@ import json
 import os
 import sys
 
+# Patching to avoid Supabase requirement during import
+from unittest.mock import MagicMock
+sys.modules["supabase"] = MagicMock()
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ.setdefault("SUPABASE_URL", "https://example.supabase.co")
-os.environ.setdefault("SUPABASE_KEY", "aaa.bbb.ccc")
+os.environ.setdefault("SUPABASE_URL", "http://localhost:54321")
+os.environ.setdefault("SUPABASE_KEY", "fake-key")
 
 import app.services.mcp.agent as mcp_agent  # noqa: E402
 import app.services.task_runner.runner  # ensure submodule is loaded
@@ -55,7 +59,29 @@ def canned_llm(messages, max_tokens=4000, temperature=0.2):
     return "ok", None
 
 
+def canned_router(messages, tools=None):
+    # Native tool calling: call code_expert then answer.
+    if tools is not None and len(tools) > 0:
+        if any(m.get("role") == "tool" for m in messages):
+            return {"content": "FINAL NATIVE: retrying fetcher code.", "tool_calls": []}, None
+        return {
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "tc1",
+                    "type": "function",
+                    "function": {
+                        "name": "code_expert",
+                        "arguments": json.dumps({"requirement": "write a retrying fetcher"}),
+                    },
+                }
+            ],
+        }, None
+    return "ok", None
+
+
 react._llm_text = canned_llm  # type: ignore
+react._mcp_router_call = canned_router  # type: ignore
 
 
 class _FakeGateway:
@@ -67,7 +93,7 @@ class _FakeGateway:
 
 
 def main() -> int:
-    # Patch the two environment-bound pieces.
+    # Patch the environment-bound pieces.
     mcp_agent._mcp_load_rows = lambda uid: []
     original_execute = runner_module.TaskRunner._execute
 
@@ -75,12 +101,47 @@ def main() -> int:
         task.status = "running"
         task.emit("started")
         # Pick the gateway by goal so the HITL scenario exercises a risky tool.
-        gw = _RiskyGateway() if "send" in task.goal.lower() else _FakeGateway()
+        if "send" in task.goal.lower():
+            gw = _RiskyGateway()
+        elif "native" in task.goal.lower():
+            gw = _FakeGateway()
+        else:
+            gw = _FakeGateway()
         await react.run_agent(task, gw)
 
     runner_module.TaskRunner._execute = _fake_execute
 
     r = runner_module.runner()
+
+    # 1. Native ReAct scenario (new power)
+    print("--- Native ReAct scenario ---")
+    task_native = make_task(user_id="smoke-user", goal="native: write a retrying HTTP fetcher")
+
+    async def _run_native():
+        await r.start()
+        await r.enqueue(task_native)
+        for _ in range(200):
+            await asyncio.sleep(0.05)
+            if task_native.status in ("completed", "failed", "cancelled"):
+                break
+        await r.stop()
+
+    asyncio.run(_run_native())
+    print("final status:", task_native.status)
+    print("result:", (task_native.result or "")[:120])
+    ev_native = [e["event"] for e in task_native.checkpoint.get("event_log", [])]
+    print("event trace:", ev_native)
+    ok_native = (
+        task_native.status == "completed"
+        and "FINAL NATIVE" in task_native.result
+        and "step_done" in ev_native
+        and "completed" in ev_native
+    )
+    print("SMOKE TEST (native ReAct):", "PASS" if ok_native else "FAIL")
+
+    # 2. Legacy plan-and-execute (happy path)
+    print("\n--- Legacy plan-and-execute scenario ---")
+    react._mcp_router_call = None  # force legacy
     task = make_task(user_id="smoke-user", goal="write a retrying HTTP fetcher")
 
     async def _run():
@@ -106,11 +167,12 @@ def main() -> int:
         and "completed" in events
     )
     print("SMOKE TEST (happy path):", "PASS" if ok else "FAIL")
-    base = 0 if ok else 1
 
-    # ── HITL scenario: a risky step must pause for approval, then complete ──
+    # 3. HITL scenario
     print("\n--- HITL approval scenario ---")
+    react._mcp_router_call = None  # force legacy
     from app.services.task_runner import safety
+
 
     class _RiskyGateway:
         def gate(self, tool, args):

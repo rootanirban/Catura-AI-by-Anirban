@@ -96,12 +96,75 @@ def _canned_llm(messages, max_tokens=4000, temperature=0.2):
     return "ok", None
 
 
-def test_run_agent_completes_loop():
-    from app.services.task_runner import react
+def _canned_tool_llm(messages, tools=None, max_tokens=4000, temperature=0.2):
+    """Native-calling mock: first call is a tool, second is a final answer."""
+    if tools is not None:
+        # First turn: call code_expert. Second: answer.
+        if any(m.get("role") == "tool" for m in messages):
+            return {"content": "DONE via native tool loop.", "tool_calls": []}, None
+        return {
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {
+                        "name": "code_expert",
+                        "arguments": json.dumps(
+                            {
+                                "requirement": "add retry logic",
+                                "language": "python",
+                            }
+                        ),
+                    },
+                }
+            ],
+        }, None
+    return "ok", None
 
-    react._llm_text = _canned_llm  # type: ignore
+
+def test_run_agent_completes_native_loop():
+    """Native tool calling: the model asks for code_expert, gets the result,
+    then produces a final answer."""
+    from app.services.task_runner import react
+    from app.services.task_runner.tools import ToolGateway
+
+    def _router(messages, tools=None, max_tokens=4000, temperature=0.2):
+        # Simulate the router being called with a real tool list.
+        if tools:
+            return _canned_tool_llm(
+                messages, tools=tools, max_tokens=max_tokens, temperature=temperature
+            )
+        return "ok", None
+
+    react._mcp_router_call = _router  # type: ignore
     t = make_task(user_id="u1", goal="add retry logic to my fetcher")
-    asyncio.run(react.run_agent(t, _FakeGateway()))
+    asyncio.run(react.run_agent(t, ToolGateway()))
+    assert t.status == "completed"
+    assert "DONE" in (t.result or "")
+
+
+def test_run_agent_completes_loop(monkeypatch):
+    """No-provider / deterministic path still works (test harness forces it)."""
+    from app.services.task_runner import react
+    from app.services.task_runner.tools import ToolGateway
+
+    react._mcp_router_call = None  # type: ignore  # force legacy loop
+    react._llm_text = _canned_llm  # type: ignore
+
+    # Hermetic: patch the dict entries so gateway.execute never touches the
+    # provider stack (which requires Supabase env vars).
+    import app.services.task_runner.tools as tools_mod
+
+    monkeypatch.setitem(
+        tools_mod._LLM_TOOLS, "code_expert", lambda args: {"ok": True, "data": "print('hi')"}
+    )
+    monkeypatch.setitem(
+        tools_mod._LLM_TOOLS, "reason", lambda args: {"ok": True, "data": "thought"}
+    )
+
+    t = make_task(user_id="u1", goal="add retry logic to my fetcher")
+    asyncio.run(react.run_agent(t, ToolGateway()))
     assert t.status == "completed"
     assert "DONE" in (t.result or "")
     assert t.plan[0].status == "done"

@@ -39,25 +39,31 @@ def _llm_text(
     """One text completion via the app's own provider stack (Groq -> OpenRouter
     fallback, reusing the exact candidate logic from the MCP router). Returns
     (text, error). Keeps the agent resilient: if one provider 429s, the next
-    is tried automatically."""
-    import os
-
-    from app.services.mcp.agent import _mcp_router_call
-
-    # Reuse the router's non-streaming tool-calling completion with tools=[]
-    # so we just get a plain text message back.
-    msg, err = _mcp_router_call(messages, [])
-    if msg is None:
-        return "", err or "no LLM provider available"
-    content = msg.get("content") or ""
-    # GPT-OSS style models wrap reasoning in <reasoning> tags; strip them.
+    is tried automatically. Degraded-mode safe: when the MCP router stack can't
+    be imported (e.g. Supabase env vars missing in a hermetic test), return an
+    error instead of crashing the loop."""
     try:
-        from app.utils.text import _strip_think
+        from app.services.mcp.agent import _mcp_router_call
+    except Exception as e:  # pragma: no cover - degraded test environments
+        return "", f"LLM provider unavailable: {type(e).__name__}: {e}"
 
-        content = _strip_think(content)
-    except ImportError:  # pragma: no cover
-        pass
-    return content, None
+    try:
+        # Reuse the router's non-streaming tool-calling completion with tools=[]
+        # so we just get a plain text message back.
+        msg, err = _mcp_router_call(messages, [])
+        if msg is None:
+            return "", err or "no LLM provider available"
+        content = msg.get("content") or ""
+        # GPT-OSS style models wrap reasoning in <reasoning> tags; strip them.
+        try:
+            from app.utils.text import _strip_think
+
+            content = _strip_think(content)
+        except ImportError:  # pragma: no cover
+            pass
+        return content, None
+    except Exception as e:  # pragma: no cover - provider failures are surfaced as errors
+        return "", f"LLM provider error: {type(e).__name__}: {e}"
 
 
 # ── Tool implementations ───────────────────────────────────────────────────
@@ -256,4 +262,61 @@ class ToolGateway:
         return obs
 
 
-__all__ = ["ToolGateway", "STEP_TIMEOUT_S"]
+# ── Native tool specs for the ReAct router ────────────────────────────────────
+def tool_specs() -> list:
+    """OpenAI-style function specs for every tool the agent can call natively."""
+    specs = []
+    for name in sorted(_LIVE_TOOLS):
+        specs.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": f"Live-data tool: {name}",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"query": {"type": "string"}},
+                        "required": [],
+                    },
+                },
+            }
+        )
+    specs.append(
+        {
+            "type": "function",
+            "function": {
+                "name": "code_expert",
+                "description": "Write / fix / design code. Returns a complete solution.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "requirement": {"type": "string"},
+                        "language": {"type": "string"},
+                        "context": {"type": "string"},
+                    },
+                    "required": ["requirement"],
+                },
+            },
+        }
+    )
+    specs.append(
+        {
+            "type": "function",
+            "function": {
+                "name": "reason",
+                "description": "Deep reasoning / planning / analysis step.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "prompt": {"type": "string"},
+                        "focus": {"type": "string"},
+                    },
+                    "required": ["prompt"],
+                },
+            },
+        }
+    )
+    return specs
+
+
+__all__ = ["ToolGateway", "STEP_TIMEOUT_S", "tool_specs", "_llm_text"]
