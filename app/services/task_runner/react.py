@@ -35,36 +35,34 @@ from app.services.task_runner.task import (
 from app.services.task_runner.tools import STEP_TIMEOUT_S, ToolGateway, _llm_text
 
 _PLAN_SYSTEM = (
-    "You are Catura's task planner. Given a goal, produce a short ordered plan "
-    "of concrete steps the agent can execute with the available tools.\n"
-    "Respond with ONLY a JSON object of the form:\n"
-    '{"steps":[{"tool":"<tool>","args":{...},"acceptance":"<done means>"}]}\n'
-    "Tools: "
-    + ", ".join(
-        [
-            "web_search",
-            "wikipedia",
-            "weather",
-            "finance",
-            "news",
-            "sports",
-            "clock",
-            "code_expert",
-            "reason",
-        ]
-    )
-    + ". Prefer few, well-scoped steps (max 8). Use code_expert to (re)write "
-    "or generate code; use reason to think through a sub-problem. Do not "
-    "invent tool names."
+    "You are Catura's task planner. Your goal is to break down a user's request "
+    "into a sequence of logical, autonomous steps. For each step, choose the "
+    "most appropriate tool.\n\n"
+    "Available Tools:\n"
+    " - web_search: Use for real-time information or deep research.\n"
+    " - wikipedia: Use for general knowledge and summaries.\n"
+    " - weather/finance/news/sports/clock: Specific information tools.\n"
+    " - code_expert: Use for writing code, fixing bugs, or technical design.\n"
+    " - reason: Use for logical deduction, planning, or complex analysis.\n\n"
+    "GUIDELINES:\n"
+    "1. Be concise but complete. Prefer 3-6 high-impact steps.\n"
+    "2. If the goal is complex, start with a 'reason' step to outline the strategy.\n"
+    "3. Use 'code_expert' for any implementation or file modification.\n"
+    "4. Each step's 'acceptance' should be a clear, verifiable condition.\n\n"
+    "Respond with ONLY a JSON object:\n"
+    '{"steps":[{"tool":"<tool>","args":{...},"acceptance":"<done means>"}]}'
 )
 
 _REFLECT_SYSTEM = (
-    "You are Catura's step verifier. Given a step's acceptance criteria and its "
-    "output, judge it. Respond with ONLY JSON: "
-    '{"verdict":"PASS|FIX|REPLAN","note":"<one line>"} '
-    "PASS if the output satisfies acceptance; FIX if the step should be "
-    "retried (e.g. tool error / incomplete output); REPLAN if the plan itself "
-    "is wrong and later steps must change."
+    "You are Catura's critical step verifier. Compare the step's 'acceptance' "
+    "criteria against the actual 'observation' (tool output).\n\n"
+    "VERDICTS:\n"
+    " - PASS: The goal of this step was fully met.\n"
+    " - FIX: The output is partial, errored, or slightly off. This step will be retried.\n"
+    " - REPLAN: The current observation proves the remaining plan is now invalid or "
+    "there is a much better way to reach the final goal.\n\n"
+    "Respond with ONLY JSON: "
+    '{"verdict":"PASS|FIX|REPLAN","note":"<short explanation>"}'
 )
 
 _FINAL_SYSTEM = (
@@ -94,12 +92,12 @@ async def plan(task: AgentTask, gateway: ToolGateway) -> list:
     so a planner failure never blocks a task that only needs code."""
     user_block = task.goal
     if task.context:
-        user_block += f"\n\nAdditional context from the user:\n{task.context[:3000]}"
+        user_block += f"\n\nAdditional context from the user:\n{task.context[:8000]}"
     messages = [
         {"role": "system", "content": _PLAN_SYSTEM},
         {"role": "user", "content": user_block},
     ]
-    text, err = await _to_thread(_llm_text, messages, 2000, 0)
+    text, err = await _to_thread(_llm_text, messages, 3000, 0.1)
     parsed = _extract_json(text) if text else None
     raw_steps = (parsed or {}).get("steps") if isinstance(parsed, dict) else None
     steps: list = []
@@ -154,11 +152,11 @@ async def reflect(task: AgentTask, step: TaskStep, observation: dict) -> str:
             "content": (
                 f"Step {step.step_no}: {step.title}\n"
                 f"Acceptance: {step.acceptance or '(none stated)'}\n"
-                f"Observation: {str(evidence)[:2500]}"
+                f"Observation: {str(evidence)[:8000]}"
             ),
         },
     ]
-    text, _err = await _to_thread(_llm_text, messages, 300, 0)
+    text, _err = await _to_thread(_llm_text, messages, 500, 0)
     parsed = _extract_json(text)
     verdict = (parsed or {}).get("verdict") if isinstance(parsed, dict) else None
     if verdict not in ("PASS", "FIX", "REPLAN"):

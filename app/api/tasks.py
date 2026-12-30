@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -187,29 +188,24 @@ async def approve_task(
     }
 
 
-# ── FastAPI lifecycle: start / stop the worker pool exactly once ────────────
-# These are fault-tolerant on purpose: the agentic runner is an *addition* to
-# the app, so if anything fails to spin up it must never block the existing
-# chat / MCP / search routes from serving. Startup failures are logged, not
-# raised.
-@app.on_event("startup")
-async def _task_runner_startup():
+@asynccontextmanager
+async def _task_runner_lifespan(app: FastAPI):
     try:
         await startup()
-    except Exception as e:  # nosec — log and keep the core app alive
+    except Exception as e:
         from app.core.config import logger as _l
 
         _l.warning(f"⚠️ [TaskRunner] failed to start (non-fatal): {e}")
-
-
-@app.on_event("shutdown")
-async def _task_runner_shutdown():
+    yield
     try:
         await shutdown()
-    except Exception as e:  # nosec — non-fatal on the way out
+    except Exception as e:
         from app.core.config import logger as _l
 
         _l.warning(f"⚠️ [TaskRunner] failed to stop cleanly: {e}")
+
+
+app.router.lifespan_context = _task_runner_lifespan
 
 
 app.include_router(router)
